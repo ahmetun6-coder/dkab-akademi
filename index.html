@@ -1,0 +1,722 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DKAB Akademi – 5. Sınıf Etkileşimli Ölçme ve Değerlendirme</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Nunito', system-ui, -apple-system, sans-serif; background: #f1f5f9; color: #0f172a; -webkit-tap-highlight-color: transparent; }
+    .geo-bg {
+      background-color: #0f766e;
+      background-image: radial-gradient(rgba(255,255,255,0.12) 1.5px, transparent 1.5px),
+                        radial-gradient(rgba(255,255,255,0.08) 1.5px, #0f766e 1.5px);
+      background-size: 28px 28px; background-position: 0 0, 14px 14px;
+    }
+    @keyframes fadeSlideIn { from { opacity: 0; transform: translateY(10px); } to { opacity: 1; transform: translateY(0); } }
+    .animate-fade-in { animation: fadeSlideIn 0.26s ease-out both; }
+    @keyframes popIn { 0% { transform: scale(0.92); opacity: 0; } 70% { transform: scale(1.03); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+    .animate-pop { animation: popIn 0.35s ease-out both; }
+    .option-card { transition: all 0.16s ease; }
+    .option-card:active { transform: scale(0.99); }
+    @page { size: A4 portrait; margin: 10mm; }
+    @media print {
+      body { background: #ffffff !important; margin: 0 !important; padding: 0 !important; }
+      .no-print { display: none !important; }
+      #view-certificate { display: block !important; padding: 0 !important; margin: 0 !important; }
+      #certificate-sheet {
+        box-shadow: none !important; border: 3px double #0f766e !important;
+        width: 100% !important; max-width: 100% !important; margin: 0 !important; padding: 18px 22px !important;
+        page-break-inside: avoid;
+      }
+    }
+  </style>
+  <script src="firebase-config.js"></script>
+</head>
+<body class="min-h-screen flex flex-col">
+
+  <div id="preview-banner" class="hidden no-print bg-amber-500 text-amber-950 text-xs sm:text-sm font-bold px-4 py-2 text-center shadow">
+    ÖNİZLEME MODU: Firebase henüz yapılandırılmadı. Bu ekranda veritabanı kaydı yapılmaz; yalnızca arayüz ve soru görünümü test edilir.
+  </div>
+
+  <header id="main-header" class="hidden no-print sticky top-0 z-30 bg-white/95 backdrop-blur border-b border-slate-200 shadow-sm">
+    <div class="max-w-5xl mx-auto px-4 py-3 flex items-center justify-between gap-3">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <div class="w-10 h-10 rounded-xl geo-bg text-white flex items-center justify-center font-black text-lg shadow-sm shrink-0">D</div>
+        <div class="truncate">
+          <div class="font-extrabold text-slate-900 leading-tight text-sm sm:text-base truncate">DKAB Akademi</div>
+          <div id="hdr-student-info" class="text-xs font-semibold text-teal-700 truncate"></div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btn-go-dashboard" class="hidden px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold transition">Ana Panel</button>
+        <button id="btn-logout" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs sm:text-sm font-bold border border-rose-200 transition">Çıkış</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="loading-overlay" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl p-6 max-w-xs w-full text-center shadow-2xl">
+      <div class="w-11 h-11 border-4 border-teal-600 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
+      <p id="loading-text" class="font-bold text-slate-800 text-sm">İşlem yapılıyor...</p>
+    </div>
+  </div>
+
+  <!-- VIEW 1: LOGIN -->
+  <main id="view-login" class="flex-1 flex items-center justify-center p-4 sm:p-6">
+    <div class="w-full max-w-md animate-fade-in">
+      <div class="geo-bg rounded-t-3xl p-6 sm:p-7 text-white text-center shadow-lg">
+        <div class="w-16 h-16 mx-auto mb-3 rounded-2xl bg-white/15 backdrop-blur border border-white/25 flex items-center justify-center">
+          <svg class="w-9 h-9 text-amber-300" fill="none" stroke="currentColor" stroke-width="2" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" d="M12 6.253v13m0-13C10.832 5.477 9.246 5 7.5 5S4.168 5.477 3 6.253v13C4.168 18.477 5.754 18 7.5 18s3.332.477 4.5 1.253m0-13C13.168 5.477 14.754 5 16.5 5c1.747 0 3.332.477 4.5 1.253v13C19.832 18.477 18.247 18 16.5 18c-1.746 0-3.332.477-4.5 1.253"/>
+          </svg>
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-black tracking-tight">DKAB Akademi</h1>
+        <p class="text-teal-100 text-sm font-semibold mt-1">5. Sınıf Etkileşimli Ölçme ve Değerlendirme Platformu</p>
+      </div>
+
+      <div class="bg-white rounded-b-3xl p-6 sm:p-7 shadow-xl border-x border-b border-slate-200">
+        <div id="firebase-unconfigured-box" class="hidden mb-5 p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs sm:text-sm space-y-2">
+          <div class="font-extrabold flex items-center gap-1.5 text-amber-900"><span>⚠️</span> Firebase Bağlantısı Henüz Yapılandırılmadı</div>
+          <p class="leading-relaxed">Gerçek veritabanı ve öğrenci oturumu için <code>firebase-config.js</code> dosyasına Firebase bilgilerinizi girin. Sistem sahte kayıt oluşturmaz.</p>
+          <div class="pt-2 border-t border-amber-200">
+            <label class="block text-xs font-extrabold text-amber-900 mb-1.5">Öğretmen Arayüz Önizlemesi (Kayıt Yapmaz):</label>
+            <input id="preview-json-input" type="file" accept=".json" class="block w-full text-xs text-slate-700 file:mr-3 file:py-2 file:px-3 file:rounded-xl file:border-0 file:text-xs file:font-bold file:bg-amber-600 file:text-white hover:file:bg-amber-700 cursor-pointer" />
+          </div>
+        </div>
+
+        <form id="login-form" class="space-y-4">
+          <div>
+            <label for="inp-fullname" class="block text-sm font-extrabold text-slate-700 mb-1.5">Ad Soyad</label>
+            <input id="inp-fullname" type="text" required autocomplete="name" placeholder="Örn: Ahmet Yılmaz"
+              class="w-full px-4 py-3 rounded-xl border-2 border-slate-200 focus:border-teal-600 focus:outline-none text-base font-bold text-slate-800 placeholder:font-medium placeholder:text-slate-400 transition" />
+          </div>
+
+          <div>
+            <label class="block text-sm font-extrabold text-slate-700 mb-1.5">Sınıf Seçimi</label>
+            <div class="grid grid-cols-4 gap-2" id="class-selector"></div>
+            <input type="hidden" id="inp-class" required />
+          </div>
+
+          <div>
+            <label for="inp-code" class="block text-sm font-extrabold text-slate-700 mb-1.5">Özel Erişim Kodu</label>
+            <input id="inp-code" type="text" required autocomplete="off" placeholder="Örn: 5A-4827"
+              class="w-full px-4 py-3 rounded-xl border-2 border-slate-200 focus:border-teal-600 focus:outline-none text-base font-extrabold uppercase tracking-wider text-slate-800 placeholder:font-medium placeholder:normal-case placeholder:tracking-normal placeholder:text-slate-400 transition" />
+            <p class="text-xs text-slate-500 mt-1">Öğretmeninin sana verdiği erişim kodunu gir.</p>
+          </div>
+
+          <div id="login-error" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm font-bold"></div>
+
+          <button id="btn-login-submit" type="submit"
+            class="w-full py-3.5 rounded-2xl bg-teal-700 hover:bg-teal-800 active:scale-[0.99] text-white font-extrabold text-base shadow-lg shadow-teal-700/25 transition">
+            Giriş Yap
+          </button>
+        </form>
+
+        <div class="mt-5 pt-4 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+          <span>Türkiye Yüzyılı Maarif Modeli</span>
+          <a href="admin.html" class="font-bold text-teal-700 hover:underline">Öğretmen Girişi →</a>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- VIEW 2: DASHBOARD -->
+  <main id="view-dashboard" class="hidden flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6 space-y-6 animate-fade-in">
+    <section class="geo-bg rounded-3xl p-5 sm:p-7 text-white shadow-lg flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+      <div>
+        <span id="dash-class-badge" class="inline-block px-3 py-1 rounded-full bg-white/20 text-xs font-extrabold tracking-wide mb-2"></span>
+        <h2 class="text-2xl sm:text-3xl font-black">Hoş geldin, <span id="dash-student-name"></span>!</h2>
+        <p class="text-teal-100 text-sm mt-1">Sana atanmış ölçme etkinliklerini tamamlayarak öğrenme raporunu ve belgeni görebilirsin.</p>
+      </div>
+      <div class="flex gap-3 shrink-0">
+        <div class="bg-white/15 backdrop-blur rounded-2xl px-4 py-3 text-center min-w-[92px]">
+          <div id="dash-stat-assigned" class="text-2xl font-black">0</div>
+          <div class="text-[11px] font-bold text-teal-100">Atanan Test</div>
+        </div>
+        <div class="bg-white/15 backdrop-blur rounded-2xl px-4 py-3 text-center min-w-[92px]">
+          <div id="dash-stat-attempts" class="text-2xl font-black">0</div>
+          <div class="text-[11px] font-bold text-teal-100">Tamamlanan</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg sm:text-xl font-black text-slate-900">Atanmış Testlerim</h3>
+        <span class="text-xs font-bold text-slate-500">Yalnızca sınıfına açık testler listelenir</span>
+      </div>
+      <div id="assigned-tests-list" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
+    </section>
+
+    <section class="space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="text-lg sm:text-xl font-black text-slate-900">Geçmiş Sınav Sonuçlarım ve Belgelerim</h3>
+        <span class="text-xs font-bold text-slate-500">Yalnızca kendi kayıtların görünür</span>
+      </div>
+      <div id="past-attempts-list" class="space-y-3"></div>
+    </section>
+  </main>
+
+  <!-- VIEW 3: EXAM -->
+  <main id="view-exam" class="hidden flex-1 max-w-4xl w-full mx-auto p-3 sm:p-6 space-y-4">
+    <div class="bg-white rounded-2xl p-4 shadow-sm border border-slate-200 space-y-3">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <div id="exam-title" class="font-black text-slate-900 text-sm sm:text-base"></div>
+          <div id="exam-unit" class="text-xs font-bold text-teal-700"></div>
+        </div>
+        <div class="flex items-center gap-2 text-xs font-extrabold">
+          <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">Cevaplanan: <span id="exam-answered-count">0</span>/20</span>
+          <span class="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">Boş: <span id="exam-blank-count">20</span></span>
+          <span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">⏱ <span id="exam-timer">00:00</span></span>
+        </div>
+      </div>
+      <div class="w-full h-3 bg-slate-100 rounded-full overflow-hidden">
+        <div id="exam-progress-bar" class="h-full bg-gradient-to-r from-teal-500 to-emerald-500 rounded-full transition-all duration-300" style="width: 5%"></div>
+      </div>
+      <div id="question-nav-grid" class="grid grid-cols-10 gap-1.5 pt-1"></div>
+    </div>
+
+    <article id="question-card" class="bg-white rounded-3xl p-5 sm:p-7 shadow-md border border-slate-200 space-y-5 animate-fade-in">
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <div class="flex items-center gap-2">
+          <span id="q-badge-num" class="px-3.5 py-1 rounded-full bg-teal-700 text-white font-black text-sm">Soru 1 / 20</span>
+          <span id="q-context-title" class="px-3 py-1 rounded-full bg-slate-100 text-slate-700 font-bold text-xs"></span>
+        </div>
+        <button id="btn-clear-answer" type="button" class="hidden text-xs font-bold text-slate-500 hover:text-rose-600 underline">Seçimi Temizle (Boş Bırak)</button>
+      </div>
+      <div id="q-context-box" class="rounded-2xl bg-slate-50 border border-slate-200 p-4 sm:p-5 text-sm sm:text-base leading-relaxed"></div>
+      <h2 id="q-stem" class="text-lg sm:text-xl font-extrabold text-slate-900 leading-snug"></h2>
+      <div id="q-options" class="space-y-3"></div>
+    </article>
+
+    <div class="flex items-center justify-between gap-3 pt-1 pb-6">
+      <button id="btn-prev-q" type="button" class="px-5 py-3.5 rounded-2xl bg-white hover:bg-slate-100 disabled:opacity-40 disabled:cursor-not-allowed text-slate-800 font-extrabold text-sm sm:text-base border-2 border-slate-200 shadow-xs transition">← Önceki</button>
+      <div class="flex items-center gap-2">
+        <button id="btn-open-finish" type="button" class="px-5 py-3.5 rounded-2xl bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-sm sm:text-base shadow-md shadow-amber-500/25 transition">Sınavı Bitir ✓</button>
+        <button id="btn-next-q" type="button" class="px-6 py-3.5 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white font-extrabold text-sm sm:text-base shadow-md shadow-teal-700/25 transition">Sonraki →</button>
+      </div>
+    </div>
+  </main>
+
+  <!-- FINISH MODAL -->
+  <div id="finish-modal" class="hidden fixed inset-0 z-40 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-3xl max-w-md w-full p-6 shadow-2xl space-y-4 animate-pop">
+      <div class="text-center">
+        <div class="w-14 h-14 rounded-2xl bg-amber-100 text-amber-600 flex items-center justify-center text-2xl mx-auto mb-2">📝</div>
+        <h3 class="text-xl font-black text-slate-900">Sınavı Tamamlamak Üzeresin</h3>
+        <p id="finish-summary-text" class="text-sm text-slate-600 font-semibold mt-1"></p>
+      </div>
+      <div id="finish-blanks-box" class="hidden p-3.5 rounded-2xl bg-amber-50 border border-amber-200 space-y-2">
+        <div class="text-xs font-extrabold text-amber-900">Boş Bırakılan Sorular (Gitmek için numaraya dokun):</div>
+        <div id="finish-blanks-list" class="flex flex-wrap gap-1.5"></div>
+      </div>
+      <p class="text-xs text-slate-500 text-center">Onayladığında cevapların kaydedilecek, doğru cevaplar ve kişisel öğrenme analizin açılacaktır.</p>
+      <div class="grid grid-cols-2 gap-3 pt-1">
+        <button id="btn-cancel-finish" type="button" class="py-3 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-sm transition">Geri Dön</button>
+        <button id="btn-confirm-finish" type="button" class="py-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-extrabold text-sm shadow-md transition">Kaydet ve Bitir</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- VIEW 4: RESULT -->
+  <main id="view-result" class="hidden no-print flex-1 max-w-5xl w-full mx-auto p-4 sm:p-6 space-y-6 animate-fade-in">
+    <section class="geo-bg rounded-3xl p-6 sm:p-7 text-white shadow-lg">
+      <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+        <div>
+          <span class="inline-block px-3 py-1 rounded-full bg-white/20 text-xs font-extrabold mb-2">SINAV SONUÇ VE PEDAGOJİK ANALİZ</span>
+          <h2 id="res-test-title" class="text-xl sm:text-2xl font-black"></h2>
+          <p id="res-student-meta" class="text-teal-100 text-sm font-semibold mt-1"></p>
+        </div>
+        <div class="flex flex-wrap gap-2">
+          <button id="btn-open-certificate" type="button" class="px-5 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-amber-950 font-black text-sm shadow-md transition">🎓 Katılım ve Başarı Belgesini Aç</button>
+          <button id="btn-result-to-dash" type="button" class="px-4 py-3 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-bold text-sm transition">Ana Panele Dön</button>
+        </div>
+      </div>
+      <div class="grid grid-cols-2 sm:grid-cols-5 gap-3 mt-6">
+        <div class="bg-white/15 backdrop-blur rounded-2xl p-3.5 text-center"><div id="res-score" class="text-3xl font-black text-amber-300">0</div><div class="text-xs font-bold text-teal-100">Toplam Puan</div></div>
+        <div class="bg-white/15 backdrop-blur rounded-2xl p-3.5 text-center"><div id="res-percent" class="text-3xl font-black">%0</div><div class="text-xs font-bold text-teal-100">Başarı Yüzdesi</div></div>
+        <div class="bg-emerald-500/30 border border-emerald-300/30 rounded-2xl p-3.5 text-center"><div id="res-correct" class="text-3xl font-black">0</div><div class="text-xs font-bold text-emerald-100">Doğru</div></div>
+        <div class="bg-rose-500/30 border border-rose-300/30 rounded-2xl p-3.5 text-center"><div id="res-wrong" class="text-3xl font-black">0</div><div class="text-xs font-bold text-rose-100">Yanlış</div></div>
+        <div class="bg-amber-500/30 border border-amber-300/30 rounded-2xl p-3.5 text-center col-span-2 sm:col-span-1"><div id="res-blank" class="text-3xl font-black">0</div><div class="text-xs font-bold text-amber-100">Boş</div></div>
+      </div>
+    </section>
+
+    <section id="res-feedback-card" class="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-200 space-y-3"></section>
+
+    <section class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200"><h3 class="font-black text-slate-900 mb-3">Genel Cevap Dağılımı</h3><div class="h-60 flex items-center justify-center"><canvas id="chart-doughnut"></canvas></div></div>
+      <div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200"><h3 class="font-black text-slate-900 mb-3">Bilişsel Düzey (Bloom) Başarı Grafiği</h3><div class="h-60"><canvas id="chart-bloom"></canvas></div></div>
+    </section>
+
+    <section class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div class="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-200 space-y-4">
+        <div><h3 class="font-black text-slate-900 text-lg">Öğrenme Çıktısı & Süreç Bileşeni Analizi</h3><p class="text-xs text-slate-500 font-semibold">Gerçek program ifadeleri ve soru sayılarıyla (n) hesaplanmıştır.</p></div>
+        <div id="res-outcomes-box" class="space-y-3"></div>
+        <hr class="border-slate-100" />
+        <div id="res-process-box" class="space-y-3"></div>
+      </div>
+      <div class="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-200 space-y-4">
+        <div><h3 class="font-black text-slate-900 text-lg">Bilişsel Düzey (Bloom) Detayı</h3><p class="text-xs text-slate-500 font-semibold">Tek soruyla (n=1) ölçülen düzeylerde kesin yeterlilik hükmü verilmez.</p></div>
+        <div id="res-bloom-box" class="space-y-3"></div>
+      </div>
+    </section>
+
+    <section class="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-200 space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div><h3 class="font-black text-slate-900 text-lg">Soru Bazında Ayrıntılı İnceleme</h3><p class="text-xs text-slate-500 font-semibold">Yanlış ve boş soruların öğretici açıklamalarını mutlaka oku.</p></div>
+        <div class="flex flex-wrap gap-1.5" id="review-filters">
+          <button type="button" data-filter="all" class="rev-filter px-3 py-1.5 rounded-xl bg-teal-700 text-white text-xs font-extrabold">Tümü</button>
+          <button type="button" data-filter="correct" class="rev-filter px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold">Doğrular</button>
+          <button type="button" data-filter="wrong" class="rev-filter px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold">Yanlışlar</button>
+          <button type="button" data-filter="blank" class="rev-filter px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold">Boşlar</button>
+        </div>
+      </div>
+      <div id="res-questions-list" class="space-y-4"></div>
+    </section>
+  </main>
+
+  <!-- VIEW 5: A4 CERTIFICATE -->
+  <main id="view-certificate" class="hidden flex-1 max-w-4xl w-full mx-auto p-4 sm:p-6 space-y-4">
+    <div class="no-print flex flex-wrap items-center justify-between gap-3 bg-white p-4 rounded-2xl shadow-sm border border-slate-200">
+      <button id="btn-cert-back" type="button" class="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-sm">← Sonuç Ekranına Dön</button>
+      <button id="btn-print-cert" type="button" class="px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-extrabold text-sm shadow-md">🖨️ Yazdır / PDF Olarak Kaydet</button>
+    </div>
+
+    <section id="certificate-sheet" class="bg-white rounded-2xl shadow-xl border-4 border-double border-teal-700 p-6 sm:p-9 space-y-5">
+      <div class="text-center border-b-2 border-teal-100 pb-4">
+        <div class="text-xs font-extrabold tracking-widest text-teal-700 uppercase">Türkiye Yüzyılı Maarif Modeli • 5. Sınıf Din Kültürü ve Ahlak Bilgisi</div>
+        <h1 class="text-2xl sm:text-3xl font-black text-slate-900 mt-1">KATILIM VE ÖĞRENME BAŞARI BELGESİ</h1>
+        <div id="cert-test-topic" class="text-sm font-bold text-amber-700 mt-1"></div>
+      </div>
+      <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-slate-50 rounded-xl p-4 border border-slate-200 text-sm">
+        <div><div class="text-[11px] font-bold text-slate-500 uppercase">Öğrenci Adı Soyadı</div><div id="cert-student-name" class="font-black text-slate-900 text-base"></div></div>
+        <div><div class="text-[11px] font-bold text-slate-500 uppercase">Sınıfı</div><div id="cert-student-class" class="font-black text-teal-800 text-base"></div></div>
+        <div><div class="text-[11px] font-bold text-slate-500 uppercase">Uygulama Tarihi</div><div id="cert-date" class="font-bold text-slate-800 text-base"></div></div>
+      </div>
+      <div class="grid grid-cols-5 gap-2 text-center">
+        <div class="p-2.5 rounded-xl bg-teal-50 border border-teal-200"><div id="cert-score" class="text-xl font-black text-teal-800">0</div><div class="text-[11px] font-bold text-teal-700">Puan</div></div>
+        <div class="p-2.5 rounded-xl bg-indigo-50 border border-indigo-200"><div id="cert-percent" class="text-xl font-black text-indigo-800">%0</div><div class="text-[11px] font-bold text-indigo-700">Başarı</div></div>
+        <div class="p-2.5 rounded-xl bg-emerald-50 border border-emerald-200"><div id="cert-correct" class="text-xl font-black text-emerald-700">0</div><div class="text-[11px] font-bold text-emerald-700">Doğru</div></div>
+        <div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200"><div id="cert-wrong" class="text-xl font-black text-rose-700">0</div><div class="text-[11px] font-bold text-rose-700">Yanlış</div></div>
+        <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200"><div id="cert-blank" class="text-xl font-black text-amber-700">0</div><div class="text-[11px] font-bold text-amber-700">Boş</div></div>
+      </div>
+      <div class="space-y-3">
+        <div><h4 class="text-xs font-black text-teal-800 uppercase tracking-wider mb-1.5">Öğrenme Alanı ve Çıktı Analizi</h4><div id="cert-outcomes" class="space-y-1.5 text-xs"></div></div>
+        <div><h4 class="text-xs font-black text-teal-800 uppercase tracking-wider mb-1.5">Süreç Bileşeni Analizi</h4><div id="cert-process" class="space-y-1.5 text-xs"></div></div>
+        <div><h4 class="text-xs font-black text-teal-800 uppercase tracking-wider mb-1.5">Bilişsel Düzey (Bloom) Analizi</h4><div id="cert-bloom" class="grid grid-cols-2 sm:grid-cols-3 gap-2 text-xs"></div></div>
+        <div class="p-3.5 rounded-xl bg-amber-50 border border-amber-200 text-xs space-y-1">
+          <div class="font-black text-amber-900">Geliştirilmesi Gereken Alanlar ve Öğretmen Önerisi</div>
+          <div id="cert-improvements" class="text-amber-950 leading-relaxed"></div>
+        </div>
+      </div>
+      <div class="pt-4 border-t border-slate-200 flex items-end justify-between text-xs text-slate-600">
+        <div>
+          <div class="font-bold text-slate-800">DKAB Akademi Ölçme ve Değerlendirme Sistemi</div>
+          <div class="text-[11px]">Bu belge öğrencinin etkileşimli uygulama katılımını ve bireysel öğrenme profilini gösterir.</div>
+        </div>
+        <div class="text-center min-w-[160px]"><div class="border-b border-slate-400 pb-4 mb-1"></div><div class="font-extrabold text-slate-800">DKAB Öğretmeni</div></div>
+      </div>
+    </section>
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, addDoc, collection, query, where, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+    const FIREBASE_CONFIG = window.DKAB_FIREBASE_CONFIG || { apiKey: "BURAYA_API_KEY", projectId: "BURAYA_PROJECT_ID" };
+    const AVAILABLE_CLASSES = Array.isArray(window.DKAB_CLASSES) && window.DKAB_CLASSES.length ? window.DKAB_CLASSES : ["5/A", "5/B", "5/C", "5/D"];
+    const isFirebaseConfigured = Boolean(FIREBASE_CONFIG.apiKey && !FIREBASE_CONFIG.apiKey.startsWith("BURAYA_") && FIREBASE_CONFIG.projectId && !FIREBASE_CONFIG.projectId.startsWith("BURAYA_"));
+
+    let app = null, auth = null, db = null;
+    if (isFirebaseConfigured) { app = initializeApp(FIREBASE_CONFIG); auth = getAuth(app); db = getFirestore(app); }
+
+    const state = {
+      previewMode: false, previewPack: null, student: null, assignedTests: [], pastAttempts: [],
+      activeTest: null, activeQuestions: [], currentIndex: 0, answers: {}, examStartedAt: null,
+      timerInterval: null, elapsedSeconds: 0, currentResult: null, reviewFilter: "all", charts: { doughnut: null, bloom: null }
+    };
+    const BLOOM_ORDER = ["Hatırlama", "Anlama", "Uygulama", "Analiz", "Değerlendirme", "Yaratma"];
+    const $ = (id) => document.getElementById(id);
+
+    function escapeHtml(str) { return String(str ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;").replace(/'/g,"&#39;"); }
+    function normalizeTr(str) { return String(str || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("tr-TR"); }
+    function normalizeCode(code) { return String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+    function formatDateTr(val) {
+      try { const d = val?.toDate ? val.toDate() : (val ? new Date(val) : new Date()); return d.toLocaleString("tr-TR", { day:"2-digit", month:"long", year:"numeric", hour:"2-digit", minute:"2-digit" }); }
+      catch { return new Date().toLocaleDateString("tr-TR"); }
+    }
+    function formatDuration(sec) { return `${String(Math.floor(sec/60)).padStart(2,"0")}:${String(sec%60).padStart(2,"0")}`; }
+    function setLoading(show, text = "İşlem yapılıyor...") { $("loading-text").textContent = text; $("loading-overlay").classList.toggle("hidden", !show); }
+    function showView(viewId) {
+      ["view-login", "view-dashboard", "view-exam", "view-result", "view-certificate"].forEach((id) => $(id).classList.toggle("hidden", id !== viewId));
+      $("main-header").classList.toggle("hidden", viewId === "view-login");
+      $("btn-go-dashboard").classList.toggle("hidden", viewId === "view-dashboard" || viewId === "view-exam");
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
+
+    // Dynamic Class Buttons from firebase-config.js
+    function renderClassPills() {
+      const wrap = $("class-selector");
+      wrap.innerHTML = AVAILABLE_CLASSES.map((cls) =>
+        `<button type="button" data-class="${escapeHtml(cls)}" class="class-pill py-2.5 rounded-xl border-2 border-slate-200 font-extrabold text-slate-700 hover:border-teal-500 transition">${escapeHtml(cls)}</button>`
+      ).join("");
+      wrap.querySelectorAll(".class-pill").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          wrap.querySelectorAll(".class-pill").forEach((b) => { b.classList.remove("bg-teal-700","text-white","border-teal-700"); b.classList.add("border-slate-200","text-slate-700"); });
+          btn.classList.remove("border-slate-200","text-slate-700"); btn.classList.add("bg-teal-700","text-white","border-teal-700");
+          $("inp-class").value = btn.dataset.class;
+        });
+      });
+    }
+    renderClassPills();
+
+    function showLoginError(msg) { const el = $("login-error"); el.textContent = msg; el.classList.remove("hidden"); }
+
+    if (!isFirebaseConfigured) {
+      $("firebase-unconfigured-box").classList.remove("hidden");
+      $("btn-login-submit").disabled = true;
+      $("btn-login-submit").classList.add("opacity-50", "cursor-not-allowed");
+      $("btn-login-submit").textContent = "Firebase Yapılandırması Bekleniyor";
+    }
+
+    $("preview-json-input").addEventListener("change", async (e) => {
+      if (isFirebaseConfigured) return;
+      const file = e.target.files?.[0]; if (!file) return;
+      try {
+        const pack = JSON.parse(await file.text());
+        if (!pack.test || !Array.isArray(pack.questions) || !pack.answerKeys) throw new Error("Geçersiz test paketi formatı.");
+        state.previewMode = true; state.previewPack = pack;
+        state.student = { uid: "preview-student", fullName: $("inp-fullname").value.trim() || "Örnek Öğrenci (Önizleme)", classId: $("inp-class").value || AVAILABLE_CLASSES[0], accessCode: "ONIZLEME" };
+        state.assignedTests = [pack.test]; state.pastAttempts = [];
+        $("preview-banner").classList.remove("hidden");
+        updateHeaderStudent(); renderDashboard(); showView("view-dashboard");
+      } catch (err) { showLoginError("JSON dosyası okunamadı: " + err.message); }
+    });
+
+    $("login-form").addEventListener("submit", async (e) => {
+      e.preventDefault(); $("login-error").classList.add("hidden");
+      if (!isFirebaseConfigured) { showLoginError("Firebase bağlantısı henüz kurulmadı."); return; }
+      const fullName = $("inp-fullname").value.trim();
+      const selectedClass = $("inp-class").value;
+      const normCode = normalizeCode($("inp-code").value.trim());
+      if (!fullName || fullName.length < 3) { showLoginError("Lütfen adını ve soyadını eksiksiz yaz."); return; }
+      if (!selectedClass) { showLoginError("Lütfen sınıfını seç."); return; }
+      if (normCode.length < 5) { showLoginError("Erişim kodu eksik görünüyor."); return; }
+
+      setLoading(true, "Kimlik doğrulanıyor...");
+      try {
+        const cred = await signInWithEmailAndPassword(auth, `stu_${normCode.toLowerCase()}@dkabakademi.local`, `Dkab#${normCode}`);
+        const stuSnap = await getDoc(doc(db, "students", cred.user.uid));
+        if (!stuSnap.exists()) { await signOut(auth); throw new Error("Öğrenci profili bulunamadı. Lütfen öğretmenine başvur."); }
+        const stu = stuSnap.data();
+        if (stu.active === false) { await signOut(auth); throw new Error("Bu erişim kodu pasif durumdadır. Öğretmenine başvur."); }
+        if (stu.classId !== selectedClass) { await signOut(auth); throw new Error(`Seçtiğin sınıf (${selectedClass}) bu erişim koduna ait sınıf ile uyuşmuyor.`); }
+        if (normalizeTr(stu.fullName) !== normalizeTr(fullName)) { await signOut(auth); throw new Error("Ad soyad bilgisi bu erişim koduna kayıtlı öğrenci ile uyuşmuyor."); }
+        state.student = { uid: cred.user.uid, ...stu };
+        updateHeaderStudent(); await loadStudentDashboardData(); showView("view-dashboard");
+      } catch (err) {
+        let msg = err.message || "Giriş yapılamadı.";
+        if (["auth/invalid-credential","auth/user-not-found","auth/wrong-password"].includes(err.code)) msg = "Erişim kodu hatalı. Lütfen öğretmeninin verdiği kodu kontrol ederek tekrar dene.";
+        showLoginError(msg);
+      } finally { setLoading(false); }
+    });
+
+    if (isFirebaseConfigured) {
+      onAuthStateChanged(auth, async (user) => {
+        if (!user || state.student) return;
+        setLoading(true, "Oturum yükleniyor...");
+        try {
+          const stuSnap = await getDoc(doc(db, "students", user.uid));
+          if (stuSnap.exists() && stuSnap.data().active !== false) {
+            state.student = { uid: user.uid, ...stuSnap.data() };
+            updateHeaderStudent(); await loadStudentDashboardData(); showView("view-dashboard");
+          } else { await signOut(auth); }
+        } catch (err) { console.error(err); } finally { setLoading(false); }
+      });
+    }
+
+    $("btn-logout").addEventListener("click", async () => {
+      stopTimer(); if (isFirebaseConfigured && auth) await signOut(auth);
+      state.student = null; state.previewMode = false; state.previewPack = null; state.assignedTests = []; state.pastAttempts = [];
+      $("preview-banner").classList.add("hidden"); $("preview-json-input").value = ""; showView("view-login");
+    });
+    $("btn-go-dashboard").addEventListener("click", () => { renderDashboard(); showView("view-dashboard"); });
+    $("btn-result-to-dash").addEventListener("click", () => { renderDashboard(); showView("view-dashboard"); });
+    function updateHeaderStudent() { if (state.student) $("hdr-student-info").textContent = `${state.student.fullName} • ${state.student.classId}`; }
+
+    async function loadStudentDashboardData() {
+      if (state.previewMode) { renderDashboard(); return; }
+      setLoading(true, "Testlerin yükleniyor...");
+      try {
+        const testSnaps = await getDocs(query(collection(db, "tests"), where("active", "==", true), where("assignedClasses", "array-contains", state.student.classId)));
+        state.assignedTests = testSnaps.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.weekNumber || 0) - (a.weekNumber || 0));
+        const attSnaps = await getDocs(query(collection(db, "testAttempts"), where("studentUid", "==", state.student.uid)));
+        state.pastAttempts = attSnaps.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => {
+          const ta = a.submittedAt?.toMillis ? a.submittedAt.toMillis() : new Date(a.submittedAt || 0).getTime();
+          const tb = b.submittedAt?.toMillis ? b.submittedAt.toMillis() : new Date(b.submittedAt || 0).getTime();
+          return tb - ta;
+        });
+        renderDashboard();
+      } catch (err) { alert("Veriler alınırken hata oluştu: " + err.message); } finally { setLoading(false); }
+    }
+
+    function renderDashboard() {
+      $("dash-student-name").textContent = state.student.fullName;
+      $("dash-class-badge").textContent = `${state.student.classId} SINIFI`;
+      $("dash-stat-assigned").textContent = state.assignedTests.length;
+      $("dash-stat-attempts").textContent = state.pastAttempts.length;
+
+      const testsEl = $("assigned-tests-list");
+      testsEl.innerHTML = state.assignedTests.length === 0
+        ? `<div class="col-span-full bg-white rounded-3xl p-8 text-center border border-slate-200 text-slate-500"><div class="text-3xl mb-2">📚</div><div class="font-extrabold text-slate-700">Sınıfına şu an atanmış aktif bir test bulunmuyor.</div></div>`
+        : state.assignedTests.map((t) => {
+            const solvedCount = state.pastAttempts.filter((a) => a.testId === t.id).length;
+            return `<div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200 flex flex-col justify-between gap-4 hover:border-teal-400 transition">
+              <div class="space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                  <span class="px-2.5 py-1 rounded-full bg-teal-50 text-teal-800 text-xs font-extrabold">${escapeHtml(t.unit || "DKAB")}</span>
+                  <span class="text-xs font-extrabold ${solvedCount > 0 ? "text-emerald-600" : "text-amber-600"}">${solvedCount > 0 ? `✓ ${solvedCount} kez çözüldü` : "● Yeni Görev"}</span>
+                </div>
+                <h4 class="text-lg font-black text-slate-900 leading-snug">${escapeHtml(t.title)}</h4>
+                <p class="text-xs text-slate-500 font-semibold">${escapeHtml(t.subtitle || "")}</p>
+                <div class="flex flex-wrap gap-2 pt-1 text-xs font-bold text-slate-600">
+                  <span class="px-2.5 py-1 rounded-lg bg-slate-100">📋 ${t.questionCount || 20} Soru</span>
+                  <span class="px-2.5 py-1 rounded-lg bg-slate-100">⏱ ~${t.durationMinutes || 30} dk</span>
+                </div>
+              </div>
+              <button type="button" data-start-test="${escapeHtml(t.id)}" class="w-full py-3 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white font-extrabold text-sm shadow-md shadow-teal-700/20 transition">${solvedCount > 0 ? "Testi Tekrar Çöz →" : "Sınava Başla →"}</button>
+            </div>`;
+          }).join("");
+      testsEl.querySelectorAll("[data-start-test]").forEach((btn) => btn.addEventListener("click", () => startExam(btn.dataset.startTest)));
+
+      const attEl = $("past-attempts-list");
+      attEl.innerHTML = state.pastAttempts.length === 0
+        ? `<div class="bg-white rounded-2xl p-6 text-center border border-slate-200 text-slate-500 text-sm font-semibold">Henüz tamamladığın bir sınav yok.</div>`
+        : state.pastAttempts.map((a, idx) => `<div class="bg-white rounded-2xl p-4 sm:p-5 shadow-sm border border-slate-200 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div class="space-y-1"><div class="font-black text-slate-900">${escapeHtml(a.testTitle || a.testId)}</div><div class="text-xs font-semibold text-slate-500">${formatDateTr(a.submittedAt)} • Deneme #${a.attemptNumber || (state.pastAttempts.length - idx)} • Süre: ${formatDuration(a.durationSeconds || 0)}</div></div>
+            <div class="flex items-center gap-2">
+              <button type="button" data-view-attempt="${idx}" class="px-4 py-2.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 font-extrabold text-xs sm:text-sm border border-teal-200 transition">Sonuç & Analiz</button>
+              <button type="button" data-cert-attempt="${idx}" class="px-4 py-2.5 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 font-extrabold text-xs sm:text-sm border border-amber-200 transition">🎓 Belge</button>
+            </div></div>`).join("");
+      attEl.querySelectorAll("[data-view-attempt]").forEach((btn) => btn.addEventListener("click", () => openSavedAttempt(Number(btn.dataset.viewAttempt), false)));
+      attEl.querySelectorAll("[data-cert-attempt]").forEach((btn) => btn.addEventListener("click", () => openSavedAttempt(Number(btn.dataset.certAttempt), true)));
+    }
+
+    async function startExam(testId) {
+      const testMeta = state.assignedTests.find((t) => t.id === testId); if (!testMeta) return;
+      let questions = [];
+      if (state.previewMode) { questions = JSON.parse(JSON.stringify(state.previewPack.questions)); }
+      else {
+        setLoading(true, "Sorular hazırlanıyor...");
+        try {
+          const qSnap = await getDoc(doc(db, "questions", testId));
+          if (!qSnap.exists() || !Array.isArray(qSnap.data().items)) throw new Error("Bu testin soruları bulunamadı.");
+          questions = qSnap.data().items;
+        } catch (err) { alert("Sorular yüklenemedi: " + err.message); setLoading(false); return; } finally { setLoading(false); }
+      }
+      questions.sort((a, b) => a.number - b.number);
+      state.activeTest = testMeta; state.activeQuestions = questions; state.currentIndex = 0; state.answers = {}; state.examStartedAt = new Date(); state.elapsedSeconds = 0;
+      $("exam-title").textContent = testMeta.title; $("exam-unit").textContent = testMeta.unit || "";
+      startTimer(); renderExamNav(); renderCurrentQuestion(); showView("view-exam");
+    }
+
+    function startTimer() { stopTimer(); $("exam-timer").textContent = "00:00"; state.timerInterval = setInterval(() => { state.elapsedSeconds += 1; $("exam-timer").textContent = formatDuration(state.elapsedSeconds); }, 1000); }
+    function stopTimer() { if (state.timerInterval) { clearInterval(state.timerInterval); state.timerInterval = null; } }
+    function updateExamCounters() {
+      const total = state.activeQuestions.length, answered = Object.values(state.answers).filter(Boolean).length;
+      $("exam-answered-count").textContent = answered; $("exam-blank-count").textContent = total - answered;
+      $("exam-progress-bar").style.width = `${Math.max(5, Math.round(((state.currentIndex + 1) / total) * 100))}%`;
+    }
+    function renderExamNav() {
+      const grid = $("question-nav-grid");
+      grid.innerHTML = state.activeQuestions.map((q, idx) => {
+        let cls = "bg-slate-100 text-slate-600 border-slate-200 hover:bg-slate-200";
+        if (state.answers[String(q.number)]) cls = "bg-emerald-500 text-white border-emerald-600";
+        if (idx === state.currentIndex) cls = "bg-indigo-700 text-white border-indigo-800 ring-2 ring-indigo-300 scale-105";
+        return `<button type="button" data-qidx="${idx}" class="h-8 rounded-lg border text-xs font-extrabold transition ${cls}">${q.number}</button>`;
+      }).join("");
+      grid.querySelectorAll("[data-qidx]").forEach((btn) => btn.addEventListener("click", () => { state.currentIndex = Number(btn.dataset.qidx); renderExamNav(); renderCurrentQuestion(); }));
+      updateExamCounters();
+    }
+    function renderCurrentQuestion() {
+      const q = state.activeQuestions[state.currentIndex], total = state.activeQuestions.length, selected = state.answers[String(q.number)] || null;
+      const card = $("question-card"); card.classList.remove("animate-fade-in"); void card.offsetWidth; card.classList.add("animate-fade-in");
+      $("q-badge-num").textContent = `Soru ${q.number} / ${total}`;
+      $("q-context-title").textContent = q.contextTitle || "Soru Bağlamı";
+      $("q-context-box").innerHTML = q.contextHtml || ""; $("q-context-box").classList.toggle("hidden", !q.contextHtml);
+      $("q-stem").innerHTML = q.stem; $("btn-clear-answer").classList.toggle("hidden", !selected);
+      const optionsEl = $("q-options");
+      optionsEl.innerHTML = ["A","B","C","D"].map((l) => {
+        const isSel = selected === l;
+        return `<button type="button" data-opt="${l}" class="option-card w-full text-left p-4 rounded-2xl border-2 flex items-start gap-3.5 ${isSel ? "border-teal-600 bg-teal-50 shadow-md ring-2 ring-teal-200" : "border-slate-200 bg-white hover:border-teal-400 hover:bg-slate-50"}"><span class="w-9 h-9 rounded-xl font-black text-base flex items-center justify-center shrink-0 ${isSel ? "bg-teal-700 text-white" : "bg-slate-100 text-slate-700"}">${l}</span><span class="text-sm sm:text-base font-bold text-slate-800 pt-1 leading-snug">${escapeHtml(q.options[l])}</span></button>`;
+      }).join("");
+      optionsEl.querySelectorAll("[data-opt]").forEach((btn) => btn.addEventListener("click", () => { state.answers[String(q.number)] = btn.dataset.opt; renderExamNav(); renderCurrentQuestion(); }));
+      $("btn-prev-q").disabled = state.currentIndex === 0;
+      const isLast = state.currentIndex === total - 1;
+      $("btn-next-q").classList.toggle("hidden", isLast);
+      $("btn-open-finish").textContent = isLast ? "Sınavı Bitir ve Kaydet ✓" : "Sınavı Bitir ✓";
+    }
+
+    $("btn-clear-answer").addEventListener("click", () => { delete state.answers[String(state.activeQuestions[state.currentIndex].number)]; renderExamNav(); renderCurrentQuestion(); });
+    $("btn-prev-q").addEventListener("click", () => { if (state.currentIndex > 0) { state.currentIndex -= 1; renderExamNav(); renderCurrentQuestion(); } });
+    $("btn-next-q").addEventListener("click", () => { if (state.currentIndex < state.activeQuestions.length - 1) { state.currentIndex += 1; renderExamNav(); renderCurrentQuestion(); } });
+    $("btn-open-finish").addEventListener("click", () => {
+      const total = state.activeQuestions.length, blanks = state.activeQuestions.filter((q) => !state.answers[String(q.number)]);
+      $("finish-summary-text").textContent = `${total} sorudan ${total - blanks.length} tanesini cevapladın, ${blanks.length} soru boş görünüyor.`;
+      $("finish-blanks-box").classList.toggle("hidden", blanks.length === 0);
+      $("finish-blanks-list").innerHTML = blanks.map((q) => `<button type="button" data-jump-blank="${q.number}" class="px-2.5 py-1 rounded-lg bg-white border border-amber-300 text-amber-900 font-extrabold text-xs hover:bg-amber-100">Soru ${q.number}</button>`).join("");
+      $("finish-blanks-list").querySelectorAll("[data-jump-blank]").forEach((btn) => btn.addEventListener("click", () => {
+        const idx = state.activeQuestions.findIndex((x) => x.number === Number(btn.dataset.jumpBlank));
+        if (idx >= 0) { state.currentIndex = idx; $("finish-modal").classList.add("hidden"); renderExamNav(); renderCurrentQuestion(); }
+      }));
+      $("finish-modal").classList.remove("hidden");
+    });
+    $("btn-cancel-finish").addEventListener("click", () => $("finish-modal").classList.add("hidden"));
+    $("btn-confirm-finish").addEventListener("click", submitExam);
+
+    async function submitExam() {
+      $("finish-modal").classList.add("hidden"); stopTimer();
+      const testId = state.activeTest.id, total = state.activeQuestions.length, rawAnswers = {}, itemizedAnswers = [];
+      let answeredCount = 0;
+      state.activeQuestions.forEach((q) => { const sel = state.answers[String(q.number)] || null; rawAnswers[String(q.number)] = sel; if (sel) answeredCount += 1; itemizedAnswers.push({ questionNumber: q.number, selectedOption: sel }); });
+      const prevCount = state.pastAttempts.filter((a) => a.testId === testId).length;
+      const attemptPayload = {
+        testId, testTitle: state.activeTest.title, unit: state.activeTest.unit || "", studentUid: state.student.uid,
+        studentName: state.student.fullName, classId: state.student.classId, attemptNumber: prevCount + 1,
+        startedAt: state.examStartedAt.toISOString(), submittedAt: state.previewMode ? new Date().toISOString() : serverTimestamp(),
+        durationSeconds: state.elapsedSeconds, totalQuestions: total, answeredCount, blankCount: total - answeredCount, answers: rawAnswers, status: "submitted"
+      };
+      let answerKeys = null;
+      if (state.previewMode) { attemptPayload.id = "preview-" + Date.now(); state.pastAttempts.unshift(attemptPayload); answerKeys = state.previewPack.answerKeys; }
+      else {
+        setLoading(true, "Cevapların güvenle kaydediliyor...");
+        try {
+          const attRef = await addDoc(collection(db, "testAttempts"), attemptPayload);
+          attemptPayload.id = attRef.id;
+          await setDoc(doc(db, "studentAnswers", attRef.id), { attemptId: attRef.id, testId, studentUid: state.student.uid, classId: state.student.classId, submittedAt: serverTimestamp(), answers: itemizedAnswers });
+          await setDoc(doc(db, "completedTests", `${testId}_${state.student.uid}`), { testId, studentUid: state.student.uid, classId: state.student.classId, latestAttemptId: attRef.id, completedAt: serverTimestamp() }, { merge: true });
+          const keySnap = await getDoc(doc(db, "questionKeys", testId));
+          if (!keySnap.exists()) throw new Error("Cevap anahtarı okunamadı.");
+          answerKeys = keySnap.data().keys;
+          state.pastAttempts.unshift({ ...attemptPayload, submittedAt: new Date().toISOString() });
+        } catch (err) { alert("Sınav kaydedilirken hata oluştu: " + err.message); setLoading(false); return; } finally { setLoading(false); }
+      }
+      state.currentResult = evaluateAttempt(state.activeTest, state.activeQuestions, answerKeys, attemptPayload);
+      renderResultScreen(state.currentResult); showView("view-result");
+    }
+
+    async function openSavedAttempt(index, goToCertificate) {
+      const attempt = state.pastAttempts[index]; if (!attempt) return;
+      let testMeta = state.assignedTests.find((t) => t.id === attempt.testId) || { id: attempt.testId, title: attempt.testTitle, unit: attempt.unit };
+      let questions = null, answerKeys = null;
+      if (state.previewMode) { questions = state.previewPack.questions; answerKeys = state.previewPack.answerKeys; }
+      else {
+        setLoading(true, "Geçmiş sınav analizi hazırlanıyor...");
+        try {
+          const [qSnap, kSnap, tSnap] = await Promise.all([getDoc(doc(db, "questions", attempt.testId)), getDoc(doc(db, "questionKeys", attempt.testId)), getDoc(doc(db, "tests", attempt.testId))]);
+          if (!qSnap.exists() || !kSnap.exists()) throw new Error("Soru veya cevap anahtarı kayıtlarına erişilemedi.");
+          questions = qSnap.data().items; answerKeys = kSnap.data().keys; if (tSnap.exists()) testMeta = { id: tSnap.id, ...tSnap.data() };
+        } catch (err) { alert("Kayıt açılamadı: " + err.message); setLoading(false); return; } finally { setLoading(false); }
+      }
+      state.currentResult = evaluateAttempt(testMeta, questions, answerKeys, attempt);
+      renderResultScreen(state.currentResult);
+      if (goToCertificate) { renderCertificate(state.currentResult); showView("view-certificate"); } else { showView("view-result"); }
+    }
+
+    function evaluateAttempt(testMeta, questions, answerKeys, attempt) {
+      const sortedQ = [...questions].sort((a, b) => a.number - b.number), total = sortedQ.length;
+      let correct = 0, wrong = 0, blank = 0;
+      const outcomeMap = {}, processMap = {}, bloomMap = {}, details = [];
+      sortedQ.forEach((q) => {
+        const keyInfo = answerKeys[String(q.number)] || {}, selected = attempt.answers?.[String(q.number)] || null, correctOpt = keyInfo.correctOption;
+        let status = !selected ? "blank" : (selected === correctOpt ? "correct" : "wrong");
+        if (status === "blank") blank++; else if (status === "correct") correct++; else wrong++;
+        const oc = q.learningOutcomeCode || "GENEL";
+        if (!outcomeMap[oc]) outcomeMap[oc] = { code: oc, text: q.learningOutcomeText || oc, area: q.learningArea || "", total: 0, correct: 0 };
+        outcomeMap[oc].total++; if (status === "correct") outcomeMap[oc].correct++;
+        const pc = q.processComponentCode || "GENEL";
+        if (!processMap[pc]) processMap[pc] = { code: pc, text: q.processComponentText || pc, total: 0, correct: 0 };
+        processMap[pc].total++; if (status === "correct") processMap[pc].correct++;
+        const bl = q.bloomLevel || "Diğer";
+        if (!bloomMap[bl]) bloomMap[bl] = { level: bl, total: 0, correct: 0, note: q.bloomNote || "" };
+        bloomMap[bl].total++; if (status === "correct") bloomMap[bl].correct++;
+        details.push({ ...q, selectedOption: selected, correctOption: correctOpt, explanation: keyInfo.explanation || "", status });
+      });
+      const pct = total > 0 ? Math.round((correct / total) * 100) : 0;
+      const outcomes = Object.values(outcomeMap).map((o) => ({ ...o, percent: Math.round((o.correct / o.total) * 100) }));
+      const processes = Object.values(processMap).sort((a, b) => a.code.localeCompare(b.code)).map((p) => ({ ...p, percent: Math.round((p.correct / p.total) * 100) }));
+      const blooms = BLOOM_ORDER.filter((l) => bloomMap[l]).map((l) => ({ ...bloomMap[l], percent: Math.round((bloomMap[l].correct / bloomMap[l].total) * 100) }));
+      const weakP = processes.filter((p) => p.total >= 2 && p.percent < 70), weakB = blooms.filter((b) => b.total >= 2 && b.percent < 70);
+      const singleRev = [...processes.filter((p) => p.total === 1 && p.correct === 0).map((p) => `${p.code} (n=1)`), ...blooms.filter((b) => b.total === 1 && b.correct === 0).map((b) => `${b.level} (n=1)`)];
+      let headline = pct >= 85 ? "Harika bir performans! Konuyu güçlü biçimde kavramışsın." : pct >= 70 ? "Çok güzel ilerliyorsun! Küçük tekrarlarla tam ustalık yakalayabilirsin." : pct >= 50 ? "Güzel bir başlangıç! Yanlış yaptığın soruların açıklamalarını okuyarak hızla gelişebilirsin." : "Her yanlış yeni bir öğrenme fırsatıdır! Aşağıdaki açıklamaları inceleyip testi tekrar deneyebilirsin.";
+      let tone = pct >= 85 ? "emerald" : pct >= 70 ? "teal" : pct >= 50 ? "amber" : "rose";
+      const improvementLines = [];
+      if (weakP.length) improvementLines.push("Öncelikle tekrar etmen önerilen süreç bileşenleri: " + weakP.map((p) => `${p.code} (%${p.percent}, n=${p.total})`).join(", ") + ".");
+      if (weakB.length) improvementLines.push("Geliştirmeye açık bilişsel beceriler: " + weakB.map((b) => `${b.level} (%${b.percent}, n=${b.total})`).join(", ") + ".");
+      if (singleRev.length) improvementLines.push(`Tek soruyla (n=1) ölçüldüğü için kesin hüküm verilmeyen ancak gözden geçirmen faydalı olacak alan: ${singleRev.join(", ")}.`);
+      if (!improvementLines.length) improvementLines.push("Tüm süreç bileşenlerinde ve çok sorulu bilişsel düzeylerde %70 ve üzeri başarı sağladın. Öğrendiklerini günlük yaşamında uygulamaya devam et!");
+      return { testMeta, attempt, total, correct, wrong, blank, score: pct, percent: pct, outcomes, processes, blooms, details, feedback: { headline, tone, improvementLines } };
+    }
+
+    function barColor(pct) { return pct >= 80 ? "bg-emerald-500" : pct >= 60 ? "bg-amber-500" : "bg-rose-500"; }
+
+    function renderResultScreen(ev) {
+      $("res-test-title").textContent = ev.testMeta.title;
+      $("res-student-meta").textContent = `${state.student.fullName} • ${state.student.classId} • ${formatDateTr(ev.attempt.submittedAt)} • Süre: ${formatDuration(ev.attempt.durationSeconds || 0)}`;
+      $("res-score").textContent = ev.score; $("res-percent").textContent = `%${ev.percent}`;
+      $("res-correct").textContent = ev.correct; $("res-wrong").textContent = ev.wrong; $("res-blank").textContent = ev.blank;
+      const toneMap = { emerald:"bg-emerald-50 border-emerald-200 text-emerald-950", teal:"bg-teal-50 border-teal-200 text-teal-950", amber:"bg-amber-50 border-amber-200 text-amber-950", rose:"bg-rose-50 border-rose-200 text-rose-950" };
+      $("res-feedback-card").innerHTML = `<div class="p-4 rounded-2xl border ${toneMap[ev.feedback.tone]} space-y-2"><div class="font-black text-base sm:text-lg">🌟 ${escapeHtml(ev.feedback.headline)}</div><ul class="list-disc list-inside text-sm font-semibold space-y-1">${ev.feedback.improvementLines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul></div>`;
+      $("res-outcomes-box").innerHTML = ev.outcomes.map((o) => `<div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5"><div class="flex items-center justify-between gap-2 text-xs sm:text-sm"><span class="font-black text-teal-800">${escapeHtml(o.code)} <span class="font-bold text-slate-500">(n=${o.total})</span></span><span class="font-black text-slate-900">${o.correct}/${o.total} (%${o.percent})</span></div><div class="text-xs font-semibold text-slate-700">${escapeHtml(o.text)}</div><div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden"><div class="h-full ${barColor(o.percent)} rounded-full" style="width:${o.percent}%"></div></div>${o.total === 1 ? `<div class="text-[11px] font-bold text-amber-700">ℹ️ Tek soruyla ölçüldüğü için kesin yeterlilik hükmü verilmez.</div>` : ""}</div>`).join("");
+      $("res-process-box").innerHTML = `<div class="text-xs font-black text-slate-500 uppercase">Süreç Bileşenleri</div>` + ev.processes.map((p) => `<div class="space-y-1"><div class="flex items-center justify-between gap-2 text-xs sm:text-sm"><span class="font-extrabold text-slate-800">${escapeHtml(p.code)} <span class="text-slate-500 font-bold">(n=${p.total})</span></span><span class="font-black text-slate-900">${p.correct}/${p.total} (%${p.percent})</span></div><div class="text-xs text-slate-600">${escapeHtml(p.text)}</div><div class="w-full h-2 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ${barColor(p.percent)} rounded-full" style="width:${p.percent}%"></div></div>${p.total === 1 ? `<div class="text-[11px] font-bold text-amber-700">ℹ️ Ölçüm sayısı n=1 olduğu için tek başına kesin hüküm verilmez.</div>` : ""}</div>`).join("");
+      $("res-bloom-box").innerHTML = ev.blooms.map((b) => `<div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5"><div class="flex items-center justify-between text-xs sm:text-sm"><span class="font-extrabold text-slate-800">${escapeHtml(b.level)} <span class="text-slate-500 font-bold">(n=${b.total})</span></span><span class="font-black text-slate-900">${b.correct}/${b.total} (%${b.percent})</span></div><div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden"><div class="h-full ${barColor(b.percent)} rounded-full" style="width:${b.percent}%"></div></div>${b.total === 1 ? `<div class="text-[11px] font-bold text-amber-700">ℹ️ Ölçüm sayısı n=1${b.note ? " — " + escapeHtml(b.note) : " (tek soruyla kesin yeterlilik hükmü verilmez)."}</div>` : ""}</div>`).join("");
+      if (state.charts.doughnut) state.charts.doughnut.destroy();
+      state.charts.doughnut = new Chart($("chart-doughnut"), { type: "doughnut", data: { labels: ["Doğru","Yanlış","Boş"], datasets: [{ data: [ev.correct, ev.wrong, ev.blank], backgroundColor: ["#10b981","#f43f5e","#f59e0b"], borderWidth: 2, borderColor: "#ffffff" }] }, options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: "bottom" } } } });
+      if (state.charts.bloom) state.charts.bloom.destroy();
+      state.charts.bloom = new Chart($("chart-bloom"), { type: "bar", data: { labels: ev.blooms.map((b) => `${b.level} (n=${b.total})`), datasets: [{ label: "Başarı (%)", data: ev.blooms.map((b) => b.percent), backgroundColor: ev.blooms.map((b) => b.percent >= 80 ? "#10b981" : b.percent >= 60 ? "#f59e0b" : "#f43f5e"), borderRadius: 8 }] }, options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 100, ticks: { callback: (v) => `%${v}` } } }, plugins: { legend: { display: false } } } });
+      state.reviewFilter = "all"; updateFilterButtons(); renderQuestionReview(ev);
+    }
+
+    function updateFilterButtons() {
+      document.querySelectorAll(".rev-filter").forEach((b) => {
+        const a = b.dataset.filter === state.reviewFilter;
+        b.className = `rev-filter px-3 py-1.5 rounded-xl text-xs font-extrabold transition ${a ? "bg-teal-700 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}`;
+      });
+    }
+    document.querySelectorAll(".rev-filter").forEach((btn) => btn.addEventListener("click", () => { state.reviewFilter = btn.dataset.filter; updateFilterButtons(); if (state.currentResult) renderQuestionReview(state.currentResult); }));
+
+    function renderQuestionReview(ev) {
+      const items = ev.details.filter((d) => state.reviewFilter === "all" || d.status === state.reviewFilter);
+      $("res-questions-list").innerHTML = !items.length ? `<div class="p-6 text-center text-sm font-bold text-slate-500">Bu filtrede gösterilecek soru yok.</div>`
+        : items.map((d) => {
+            const badge = d.status === "correct" ? `<span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-xs font-black">✓ Doğru</span>` : d.status === "wrong" ? `<span class="px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 text-xs font-black">✕ Yanlış</span>` : `<span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-800 text-xs font-black">○ Boş</span>`;
+            const borderCls = d.status === "correct" ? "border-emerald-200 bg-emerald-50/25" : d.status === "wrong" ? "border-rose-200 bg-rose-50/35" : "border-amber-200 bg-amber-50/35";
+            return `<div class="rounded-2xl border-2 p-4 sm:p-5 space-y-3 ${borderCls}"><div class="flex flex-wrap items-center justify-between gap-2"><div class="flex flex-wrap items-center gap-1.5"><span class="px-2.5 py-1 rounded-lg bg-slate-800 text-white text-xs font-black">Soru ${d.number}</span>${badge}<span class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700 text-[11px] font-bold">${escapeHtml(d.processComponentCode)}</span><span class="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 text-[11px] font-bold">${escapeHtml(d.bloomLevel)}</span></div><span class="text-[11px] font-bold text-slate-500">${escapeHtml(d.learningOutcomeCode)}</span></div><div class="text-sm sm:text-base font-extrabold text-slate-900">${d.stem}</div><div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs sm:text-sm"><div class="p-2.5 rounded-xl bg-white border border-slate-200"><span class="font-bold text-slate-500">Senin Cevabın: </span><span class="font-black ${d.status === "correct" ? "text-emerald-700" : d.status === "wrong" ? "text-rose-700" : "text-amber-700"}">${d.selectedOption ? `${d.selectedOption}) ${escapeHtml(d.options[d.selectedOption])}` : "Boş bırakıldı"}</span></div><div class="p-2.5 rounded-xl bg-white border border-emerald-200"><span class="font-bold text-slate-500">Doğru Cevap: </span><span class="font-black text-emerald-700">${d.correctOption}) ${escapeHtml(d.options[d.correctOption])}</span></div></div><div class="p-3 rounded-xl bg-white border border-slate-200 text-xs sm:text-sm text-slate-700 leading-relaxed"><strong class="text-teal-800">Öğretici Açıklama:</strong> ${escapeHtml(d.explanation)}</div></div>`;
+          }).join("");
+    }
+
+    function renderCertificate(ev) {
+      $("cert-test-topic").textContent = `${ev.testMeta.title} (${ev.testMeta.unit || ""})`;
+      $("cert-student-name").textContent = state.student.fullName; $("cert-student-class").textContent = state.student.classId;
+      $("cert-date").textContent = formatDateTr(ev.attempt.submittedAt);
+      $("cert-score").textContent = ev.score; $("cert-percent").textContent = `%${ev.percent}`;
+      $("cert-correct").textContent = ev.correct; $("cert-wrong").textContent = ev.wrong; $("cert-blank").textContent = ev.blank;
+      $("cert-outcomes").innerHTML = ev.outcomes.map((o) => `<div class="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-200"><span><strong>${escapeHtml(o.code)}</strong> – ${escapeHtml(o.text)} <em>(n=${o.total})</em></span><strong class="text-teal-800 shrink-0 ml-2">${o.correct}/${o.total} (%${o.percent})</strong></div>`).join("");
+      $("cert-process").innerHTML = ev.processes.map((p) => `<div class="flex items-center justify-between p-2 rounded-lg bg-slate-50 border border-slate-200"><span><strong>${escapeHtml(p.code)}</strong> – ${escapeHtml(p.text)} <em>(n=${p.total})</em></span><strong class="text-slate-900 shrink-0 ml-2">${p.correct}/${p.total} (%${p.percent})</strong></div>`).join("");
+      $("cert-bloom").innerHTML = ev.blooms.map((b) => `<div class="p-2 rounded-lg bg-slate-50 border border-slate-200 flex items-center justify-between"><span class="font-bold">${escapeHtml(b.level)} <span class="text-slate-500">(n=${b.total})</span></span><strong class="text-teal-800">%${b.percent}</strong></div>`).join("");
+      $("cert-improvements").innerHTML = ev.feedback.improvementLines.map((l) => `<div>• ${escapeHtml(l)}</div>`).join("");
+    }
+
+    $("btn-open-certificate").addEventListener("click", () => { if (!state.currentResult) return; renderCertificate(state.currentResult); showView("view-certificate"); });
+    $("btn-cert-back").addEventListener("click", () => showView("view-result"));
+    $("btn-print-cert").addEventListener("click", () => window.print());
+  </script>
+</body>
+</html>

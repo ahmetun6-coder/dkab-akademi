@@ -1,0 +1,617 @@
+import {
+  adminState, CLASSES, BLOOM_ORDER,
+  getLatestAttemptsForTest, aggregateEvaluations, computeClassroomPerformance,
+  openStudentDetailModal, openAttemptDetailModal, navigateTo, registerChart,
+  escapeHtml, formatDateTr, formatDuration, pctColor, barColor
+} from "./admin-core.js";
+
+function renderTestFilterBar(selectedTestId, includeClassFilter = false, selectedClass = "ALL", requireSingleTest = false) {
+  const testOpts = requireSingleTest
+    ? adminState.tests.map((t) => `<option value="${escapeHtml(t.id)}" ${selectedTestId === t.id ? "selected" : ""}>${escapeHtml(t.title)}</option>`).join("")
+    : `<option value="" ${!selectedTestId ? "selected" : ""}>Tüm Testler</option>` + adminState.tests.map((t) => `<option value="${escapeHtml(t.id)}" ${selectedTestId === t.id ? "selected" : ""}>${escapeHtml(t.title)}</option>`).join("");
+
+  return `
+    <div class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-sm flex flex-wrap items-center gap-3">
+      <div class="flex items-center gap-2 flex-1 min-w-[220px]">
+        <label class="text-xs font-black text-slate-600 shrink-0">Test Seç:</label>
+        <select id="ana-test-select" class="flex-1 px-3 py-2 rounded-xl border-2 border-slate-200 font-bold text-xs sm:text-sm text-slate-800">
+          ${testOpts || `<option value="">Yayınlanmış test yok</option>`}
+        </select>
+      </div>
+      ${includeClassFilter ? `
+      <div class="flex items-center gap-2">
+        <label class="text-xs font-black text-slate-600">Sınıf:</label>
+        <select id="ana-class-select" class="px-3 py-2 rounded-xl border-2 border-slate-200 font-bold text-xs sm:text-sm text-slate-800">
+          <option value="ALL" ${selectedClass === "ALL" ? "selected" : ""}>Tüm Sınıflar</option>
+          ${CLASSES.map((c) => `<option value="${escapeHtml(c)}" ${selectedClass === c ? "selected" : ""}>${escapeHtml(c)}</option>`).join("")}
+        </select>
+      </div>` : ""}
+    </div>`;
+}
+
+function bindFilterBar(root, section, requireSingleTest = false) {
+  const ts = root.querySelector("#ana-test-select");
+  if (ts) {
+    ts.addEventListener("change", () => {
+      adminState.ui.selectedTestId = ts.value;
+      renderAnalyticsSection(root, section);
+    });
+  }
+  const cs = root.querySelector("#ana-class-select");
+  if (cs) {
+    cs.addEventListener("change", () => {
+      adminState.ui.selectedClassFilter = cs.value;
+      renderAnalyticsSection(root, section);
+    });
+  }
+}
+
+export function renderAnalyticsSection(root, section) {
+  if (section === "overview") return renderOverview(root);
+  if (section === "classes") return renderClasses(root);
+  if (section === "results") return renderResults(root);
+  if (section === "outcomes") return renderOutcomes(root);
+  if (section === "process") return renderProcess(root);
+  if (section === "bloom") return renderBloom(root);
+  if (section === "compare") return renderCompare(root);
+}
+
+// ============================================================================
+// 1. GENEL BAKIŞ
+// ============================================================================
+function renderOverview(root) {
+  const activeStudents = adminState.students.filter((s) => s.active !== false);
+  const agg = aggregateEvaluations(adminState.evaluatedAttempts);
+  const latestTest = adminState.tests[0] || null;
+  const recent = adminState.evaluatedAttempts.slice(0, 8);
+
+  root.innerHTML = `
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 class="text-2xl font-black text-slate-900">Genel Bakış</h2>
+        <p class="text-xs sm:text-sm text-slate-500 font-semibold">Tüm şubelerin canlı sınav, öğrenme çıktısı ve sınıf içi takip özeti.</p>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        <button data-goto="classroom" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs">📋 Hızlı Yoklama / Ödev</button>
+        <button data-goto="tests" class="px-4 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-extrabold text-xs">📤 Yeni Test Yükle</button>
+        <button data-goto="students" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-xs">👩‍🎓 Sınıf Listesi Ekle</button>
+      </div>
+    </div>
+
+    <div class="grid grid-cols-2 lg:grid-cols-5 gap-4">
+      <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm"><div class="text-xs font-bold text-slate-500">Aktif Öğrenci</div><div class="text-3xl font-black text-slate-900 mt-1">${activeStudents.length}</div><div class="text-[11px] font-bold text-teal-700">${CLASSES.length} şube tanımlı</div></div>
+      <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm"><div class="text-xs font-bold text-slate-500">Yayınlı Test</div><div class="text-3xl font-black text-teal-700 mt-1">${adminState.tests.length}</div><div class="text-[11px] font-bold text-slate-500">${adminState.tests.filter((t) => t.active).length} tanesi aktif</div></div>
+      <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm"><div class="text-xs font-bold text-slate-500">Toplam Çözüm</div><div class="text-3xl font-black text-indigo-700 mt-1">${adminState.evaluatedAttempts.length}</div><div class="text-[11px] font-bold text-slate-500">Tüm geçmiş girişimler</div></div>
+      <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm"><div class="text-xs font-bold text-slate-500">Genel Ortalama</div><div class="text-3xl font-black text-emerald-700 mt-1">${agg.count ? `%${agg.avgScore}` : "-"}</div><div class="text-[11px] font-bold text-slate-500">${agg.count ? `Ort. ${agg.avgCorrect}D / ${agg.avgWrong}Y` : "Henüz veri yok"}</div></div>
+      <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm col-span-2 lg:col-span-1"><div class="text-xs font-bold text-slate-500">Sınıf İçi Oturum</div><div class="text-3xl font-black text-amber-600 mt-1">${adminState.classroomSessions.length}</div><div class="text-[11px] font-bold text-slate-500">Yoklama & ödev kaydı</div></div>
+    </div>
+
+    ${latestTest ? `
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <section class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm space-y-3">
+        <div>
+          <h3 class="font-black text-slate-900">Son Test Şube Katılımı</h3>
+          <p class="text-xs text-slate-500 font-semibold">${escapeHtml(latestTest.title)}</p>
+        </div>
+        <div class="h-56"><canvas id="ov-class-chart"></canvas></div>
+      </section>
+
+      <section class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm space-y-3">
+        <h3 class="font-black text-slate-900">Süreç Bileşeni Genel Durumu</h3>
+        ${agg.processes.length === 0 ? `<div class="p-6 text-center text-xs font-bold text-slate-500">Öğrenciler test çözdükçe süreç bileşeni analizi otomatik dolacaktır.</div>` : `
+          <div class="space-y-3 pt-1">
+            ${agg.processes.map((p) => `
+              <div class="space-y-1">
+                <div class="flex justify-between text-xs"><span class="font-extrabold text-slate-800">${escapeHtml(p.code)}</span><span class="font-black">%${p.percent}</span></div>
+                <div class="text-[11px] text-slate-500 truncate">${escapeHtml(p.text)}</div>
+                <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ${barColor(p.percent)}" style="width:${p.percent}%"></div></div>
+              </div>`).join("")}
+          </div>`}
+      </section>
+    </div>` : `
+    <div class="bg-amber-50 border border-amber-200 rounded-3xl p-6 text-sm font-bold text-amber-950 space-y-2">
+      <div>🚀 Başlamak için iki hızlı adım:</div>
+      <ol class="list-decimal list-inside space-y-1 text-xs sm:text-sm font-semibold">
+        <li><strong>3. Öğrenciler & Kodlar</strong> menüsünden 5/A–5/D sınıf listelerinizi kopyala-yapıştır ile ekleyin.</li>
+        <li><strong>4. Test Yönetimi</strong> menüsünden <code>test1-dkab-522-namaz-rekatlari-cemaat.json</code> dosyasını yükleyip yayınlayın.</li>
+      </ol>
+    </div>`}
+
+    <section class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm space-y-3">
+      <div class="flex items-center justify-between">
+        <h3 class="font-black text-slate-900">Son Tamamlanan Sınavlar</h3>
+        <button data-goto="results" class="text-xs font-extrabold text-teal-700 hover:underline">Tümünü Gör →</button>
+      </div>
+      ${recent.length === 0 ? `<div class="text-xs font-bold text-slate-500 py-4 text-center">Henüz sınav tamamlayan öğrenci yok.</div>` : `
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-sm">
+            <thead><tr class="border-b text-left text-slate-500"><th class="py-2">Öğrenci</th><th class="py-2">Sınıf</th><th class="py-2">Test</th><th class="py-2">D/Y/B</th><th class="py-2">Puan</th><th class="py-2 text-right">Tarih</th></tr></thead>
+            <tbody class="divide-y divide-slate-100">
+              ${recent.map((ev) => `
+                <tr class="hover:bg-slate-50">
+                  <td class="py-2 font-extrabold"><button type="button" data-open-stu="${escapeHtml(ev.studentUid)}" class="hover:text-teal-700 hover:underline">${escapeHtml(ev.studentName)}</button></td>
+                  <td class="py-2 font-bold text-teal-800">${escapeHtml(ev.classId)}</td>
+                  <td class="py-2 text-slate-700">${escapeHtml(ev.testTitle)}</td>
+                  <td class="py-2 font-bold">${ev.correct}D / ${ev.wrong}Y / ${ev.blank}B</td>
+                  <td class="py-2"><button type="button" data-open-att="${escapeHtml(ev.id)}" class="px-2 py-0.5 rounded border font-black ${pctColor(ev.percent)}">${ev.score}</button></td>
+                  <td class="py-2 text-right text-xs text-slate-500">${formatDateTr(ev.submittedAt)}</td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>`}
+    </section>
+  `;
+
+  root.querySelectorAll("[data-goto]").forEach((b) => b.addEventListener("click", () => navigateTo(b.dataset.goto)));
+  root.querySelectorAll("[data-open-stu]").forEach((b) => b.addEventListener("click", () => openStudentDetailModal(b.dataset.openStu)));
+  root.querySelectorAll("[data-open-att]").forEach((b) => b.addEventListener("click", () => openAttemptDetailModal(b.dataset.openAtt)));
+
+  if (latestTest) {
+    const solvedCounts = CLASSES.map((c) => getLatestAttemptsForTest(latestTest.id, c).length);
+    const totalCounts = CLASSES.map((c) => activeStudents.filter((s) => s.classId === c).length);
+    const avgs = CLASSES.map((c) => aggregateEvaluations(getLatestAttemptsForTest(latestTest.id, c)).avgScore);
+    registerChart(new Chart(root.querySelector("#ov-class-chart"), {
+      type: "bar",
+      data: {
+        labels: CLASSES.map((c, i) => `${c} (${solvedCounts[i]}/${totalCounts[i]})`),
+        datasets: [{ label: "Sınıf Başarı Ort. (%)", data: avgs, backgroundColor: ["#0f766e", "#0284c7", "#6366f1", "#d97706", "#10b981", "#ec4899"], borderRadius: 8 }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 100, ticks: { callback: (v) => `%${v}` } } }, plugins: { legend: { display: false } } }
+    }));
+  }
+}
+
+// ============================================================================
+// 2. SINIFLARIM (Şube Kartları + Öğrenci Listesi + En Çok Yanlış Yapılanlar)
+// ============================================================================
+function renderClasses(root) {
+  const testId = adminState.ui.selectedTestId || adminState.tests[0]?.id || "";
+  const activeDetailClass = adminState.ui.selectedClassDetail;
+
+  const cardsHtml = CLASSES.map((cls) => {
+    const roster = adminState.students.filter((s) => s.classId === cls && s.active !== false);
+    const evals = testId ? getLatestAttemptsForTest(testId, cls) : adminState.evaluatedAttempts.filter((e) => e.classId === cls);
+    const solvedIds = new Set(evals.map((e) => e.studentUid));
+    const agg = aggregateEvaluations(evals);
+    const notSolved = Math.max(0, roster.length - solvedIds.size);
+    const selectedBorder = activeDetailClass === cls ? "border-teal-600 ring-2 ring-teal-200" : "border-slate-200 hover:border-teal-400";
+
+    return `
+      <div data-select-class="${escapeHtml(cls)}" class="cursor-pointer bg-white rounded-3xl p-5 border-2 shadow-sm transition space-y-3 ${selectedBorder}">
+        <div class="flex items-center justify-between">
+          <span class="text-xl font-black text-teal-800">${escapeHtml(cls)}</span>
+          <span class="px-2.5 py-1 rounded-full text-xs font-black border ${agg.count ? pctColor(agg.avgScore) : "bg-slate-100 text-slate-600 border-slate-200"}">${agg.count ? `Ort: %${agg.avgScore}` : "Veri Yok"}</span>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-center text-xs">
+          <div class="p-2 rounded-xl bg-slate-50"><div class="font-black text-slate-900">${roster.length}</div><div class="text-[10px] text-slate-500 font-bold">Mevcut</div></div>
+          <div class="p-2 rounded-xl bg-emerald-50"><div class="font-black text-emerald-700">${solvedIds.size}</div><div class="text-[10px] text-emerald-700 font-bold">Çözen</div></div>
+          <div class="p-2 rounded-xl bg-amber-50"><div class="font-black text-amber-800">${notSolved}</div><div class="text-[10px] text-amber-800 font-bold">Çözmeyen</div></div>
+        </div>
+        <div class="text-[11px] font-bold text-slate-600 flex justify-between pt-1 border-t border-slate-100">
+          <span>Doğru Ort: <strong>${agg.avgCorrect}</strong></span>
+          <span>Yanlış: <strong>${agg.avgWrong}</strong></span>
+          <span>Boş: <strong>${agg.avgBlank}</strong></span>
+        </div>
+        <div class="text-xs font-extrabold text-teal-700 text-right">Detayı & Öğrenci Listesini Aç →</div>
+      </div>`;
+  }).join("");
+
+  let detailHtml = "";
+  if (activeDetailClass) {
+    const roster = adminState.students.filter((s) => s.classId === activeDetailClass && s.active !== false);
+    const evals = testId ? getLatestAttemptsForTest(testId, activeDetailClass) : adminState.evaluatedAttempts.filter((e) => e.classId === activeDetailClass);
+    const evalByStu = {};
+    evals.forEach((e) => { evalByStu[e.studentUid] = e; });
+    const agg = aggregateEvaluations(evals);
+    const mostMissed = [...agg.items].sort((a, b) => b.wrongRate - a.wrongRate).slice(0, 5);
+
+    detailHtml = `
+      <section class="bg-white rounded-3xl p-5 sm:p-6 border-2 border-teal-200 shadow-sm space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
+          <div>
+            <h3 class="text-xl font-black text-slate-900">${escapeHtml(activeDetailClass)} Sınıfı Ayrıntılı Analizi</h3>
+            <p class="text-xs font-semibold text-slate-500">Öğrenci adına tıklayarak kişisel analiz ekranını ve geçmiş sınavlarını açabilirsiniz.</p>
+          </div>
+          <button id="btn-close-cls-detail" type="button" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold">Kapat ✕</button>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+          <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+            <h4 class="font-black text-xs uppercase text-teal-800">Öğrenme Çıktısı & Süreç Başarıları</h4>
+            ${agg.processes.length === 0 ? `<div class="text-xs text-slate-500">Henüz sınav verisi yok.</div>` : agg.processes.map((p) => `
+              <div class="space-y-1 text-xs">
+                <div class="flex justify-between"><span class="font-bold">${escapeHtml(p.code)} (n=${p.questionCount})</span><strong>%${p.percent}</strong></div>
+                <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden"><div class="h-full ${barColor(p.percent)}" style="width:${p.percent}%"></div></div>
+              </div>`).join("")}
+          </div>
+
+          <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+            <h4 class="font-black text-xs uppercase text-indigo-800">Bilişsel Düzey (Bloom) Başarıları</h4>
+            ${agg.blooms.length === 0 ? `<div class="text-xs text-slate-500">Henüz sınav verisi yok.</div>` : agg.blooms.map((b) => `
+              <div class="space-y-1 text-xs">
+                <div class="flex justify-between"><span class="font-bold">${escapeHtml(b.level)} (n=${b.questionCount})</span><strong>%${b.percent}</strong></div>
+                <div class="w-full h-2 bg-slate-200 rounded-full overflow-hidden"><div class="h-full ${barColor(b.percent)}" style="width:${b.percent}%"></div></div>
+              </div>`).join("")}
+          </div>
+
+          <div class="p-4 rounded-2xl bg-rose-50/50 border border-rose-200 space-y-2">
+            <h4 class="font-black text-xs uppercase text-rose-800">En Çok Yanlış / Boş Yapılan Sorular</h4>
+            ${mostMissed.length === 0 ? `<div class="text-xs text-slate-500">Henüz veri yok.</div>` : mostMissed.map((it) => `
+              <div class="p-2 rounded-xl bg-white border border-rose-100 text-xs flex items-center justify-between gap-2">
+                <div class="truncate"><strong>Soru ${it.number}</strong> <span class="text-slate-500">(${escapeHtml(it.processCode)} • ${escapeHtml(it.bloomLevel)})</span></div>
+                <span class="px-2 py-0.5 rounded bg-rose-100 text-rose-800 font-black shrink-0">%${it.wrongRate} Hata</span>
+              </div>`).join("")}
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-sm">
+            <thead>
+              <tr class="border-b-2 text-left text-slate-500">
+                <th class="py-2">No</th><th class="py-2">Ad Soyad</th><th class="py-2">Durum</th><th class="py-2">Doğru / Yanlış / Boş</th><th class="py-2">Puan</th><th class="py-2 text-right">Profil</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              ${roster.map((s) => {
+                const ev = evalByStu[s.uid];
+                return `
+                  <tr class="hover:bg-slate-50">
+                    <td class="py-2.5 text-slate-500 font-bold">${escapeHtml(s.schoolNo || "-")}</td>
+                    <td class="py-2.5 font-extrabold"><button type="button" data-open-stu="${escapeHtml(s.uid)}" class="text-slate-900 hover:text-teal-700 hover:underline">${escapeHtml(s.fullName)}</button></td>
+                    <td class="py-2.5">${ev ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black">✓ Çözdü</span>` : `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-black">○ Çözmedi</span>`}</td>
+                    <td class="py-2.5 font-bold">${ev ? `${ev.correct}D / ${ev.wrong}Y / ${ev.blank}B` : "-"}</td>
+                    <td class="py-2.5">${ev ? `<span class="px-2 py-0.5 rounded border font-black ${pctColor(ev.percent)}">${ev.score}</span>` : "-"}</td>
+                    <td class="py-2.5 text-right"><button type="button" data-open-stu="${escapeHtml(s.uid)}" class="px-3 py-1 rounded-lg bg-teal-50 text-teal-800 font-bold text-xs hover:bg-teal-100">Kişisel Analiz →</button></td>
+                  </tr>`;
+              }).join("")}
+            </tbody>
+          </table>
+        </div>
+      </section>`;
+  }
+
+  root.innerHTML = `
+    <div>
+      <h2 class="text-2xl font-black text-slate-900">Sınıflarım</h2>
+      <p class="text-xs sm:text-sm text-slate-500 font-semibold">Şube kartına tıklayarak öğrenci listesini, çözmeyenleri ve en çok zorlanılan soruları görüntüleyin.</p>
+    </div>
+    ${renderTestFilterBar(testId, false)}
+    <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">${cardsHtml}</div>
+    ${detailHtml}
+  `;
+
+  bindFilterBar(root, "classes");
+  root.querySelectorAll("[data-select-class]").forEach((el) => {
+    el.addEventListener("click", () => { adminState.ui.selectedClassDetail = el.dataset.selectClass; renderClasses(root); });
+  });
+  root.querySelector("#btn-close-cls-detail")?.addEventListener("click", () => { adminState.ui.selectedClassDetail = null; renderClasses(root); });
+  root.querySelectorAll("[data-open-stu]").forEach((b) => b.addEventListener("click", () => openStudentDetailModal(b.dataset.openStu)));
+}
+
+// ============================================================================
+// 5. SINAV SONUÇLARI (Tüm Girişimler – Geçmiş Silinmez)
+// ============================================================================
+function renderResults(root) {
+  const testId = adminState.ui.selectedTestId || "";
+  const cls = adminState.ui.selectedClassFilter || "ALL";
+  const rows = adminState.evaluatedAttempts.filter((e) => (!testId || e.testId === testId) && (cls === "ALL" || e.classId === cls));
+
+  root.innerHTML = `
+    <div>
+      <h2 class="text-2xl font-black text-slate-900">Sınav Sonuçları (Tüm Girişimler)</h2>
+      <p class="text-xs sm:text-sm text-slate-500 font-semibold">Öğrencilerin tüm denemeleri ayrı kayıt olarak saklanır ve resmi cevap anahtarıyla sunucu doğruluğunda hesaplanır.</p>
+    </div>
+    ${renderTestFilterBar(testId, true, cls)}
+    <section class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm">
+      ${rows.length === 0 ? `<div class="p-8 text-center text-sm font-bold text-slate-500">Seçili filtrede sınav kaydı bulunmuyor.</div>` : `
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs sm:text-sm">
+            <thead>
+              <tr class="border-b-2 text-left text-slate-500">
+                <th class="py-2.5">Öğrenci</th><th class="py-2.5">Sınıf</th><th class="py-2.5">Test</th><th class="py-2.5">Deneme</th><th class="py-2.5">D / Y / B</th><th class="py-2.5">Puan</th><th class="py-2.5">Süre</th><th class="py-2.5">Tarih</th><th class="py-2.5 text-right">Detay</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-slate-100">
+              ${rows.map((ev) => `
+                <tr class="hover:bg-slate-50">
+                  <td class="py-2.5 font-extrabold"><button type="button" data-open-stu="${escapeHtml(ev.studentUid)}" class="hover:text-teal-700 hover:underline">${escapeHtml(ev.studentName)}</button></td>
+                  <td class="py-2.5 font-bold text-teal-800">${escapeHtml(ev.classId)}</td>
+                  <td class="py-2.5 font-semibold text-slate-700">${escapeHtml(ev.testTitle)}</td>
+                  <td class="py-2.5 text-slate-500 font-bold">#${ev.attemptNumber}</td>
+                  <td class="py-2.5 font-bold">${ev.correct}D / ${ev.wrong}Y / ${ev.blank}B</td>
+                  <td class="py-2.5"><span class="px-2.5 py-0.5 rounded border font-black ${pctColor(ev.percent)}">${ev.score} (%${ev.percent})</span></td>
+                  <td class="py-2.5 text-slate-500 font-semibold">${formatDuration(ev.durationSeconds)}</td>
+                  <td class="py-2.5 text-slate-500 text-xs">${formatDateTr(ev.submittedAt)}</td>
+                  <td class="py-2.5 text-right"><button type="button" data-open-att="${escapeHtml(ev.id)}" class="px-3 py-1 rounded-lg bg-teal-700 text-white font-bold text-xs hover:bg-teal-800">İncele & Belge</button></td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+        </div>`}
+    </section>
+  `;
+
+  bindFilterBar(root, "results");
+  root.querySelectorAll("[data-open-stu]").forEach((b) => b.addEventListener("click", () => openStudentDetailModal(b.dataset.openStu)));
+  root.querySelectorAll("[data-open-att]").forEach((b) => b.addEventListener("click", () => openAttemptDetailModal(b.dataset.openAtt)));
+}
+
+// ============================================================================
+// 6. ÖĞRENME ALANI VE ÇIKTI ANALİZİ
+// ============================================================================
+function renderOutcomes(root) {
+  const testId = adminState.ui.selectedTestId || "";
+  const cls = adminState.ui.selectedClassFilter || "ALL";
+  const evals = testId ? getLatestAttemptsForTest(testId, cls) : adminState.evaluatedAttempts.filter((e) => cls === "ALL" || e.classId === cls);
+  const agg = aggregateEvaluations(evals);
+
+  root.innerHTML = `
+    <div>
+      <h2 class="text-2xl font-black text-slate-900">Öğrenme Alanı ve Çıktı Analizi</h2>
+      <p class="text-xs sm:text-sm text-slate-500 font-semibold">Türkiye Yüzyılı Maarif Modeli öğrenme çıktılarındaki gerçek başarı oranları ve ölçüm sayıları (n).</p>
+    </div>
+    ${renderTestFilterBar(testId, true, cls)}
+    ${agg.outcomes.length === 0 ? `<div class="bg-white rounded-3xl p-8 text-center border border-slate-200 font-bold text-slate-500">Seçili kapsamda analiz edilecek sınav sonucu yok.</div>` : `
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm"><h3 class="font-black text-slate-900 mb-3">Öğrenme Çıktısı Başarı Grafiği</h3><div class="h-64"><canvas id="chart-outcomes"></canvas></div></div>
+        <div class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm space-y-3">
+          <h3 class="font-black text-slate-900">Ayrıntılı Öğrenme Çıktısı Dökümü (${agg.count} öğrenci kaydı)</h3>
+          ${agg.outcomes.map((o) => `
+            <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-1.5">
+              <div class="flex justify-between items-center gap-2"><span class="font-black text-teal-800 text-sm">${escapeHtml(o.code)} <span class="text-xs text-slate-500">(Soru Sayısı n=${o.questionCount})</span></span><span class="px-2.5 py-0.5 rounded border font-black text-xs ${pctColor(o.percent)}">%${o.percent}</span></div>
+              <div class="text-xs font-bold text-slate-700">${escapeHtml(o.area)} – ${escapeHtml(o.text)}</div>
+              <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden"><div class="h-full ${barColor(o.percent)}" style="width:${o.percent}%"></div></div>
+              ${o.questionCount === 1 ? `<div class="text-[11px] font-bold text-amber-700">⚠️ Tek soruyla (n=1) ölçüldüğü için tek başına kesin yeterlilik hükmü verilmez.</div>` : ""}
+            </div>`).join("")}
+        </div>
+      </div>`}
+  `;
+
+  bindFilterBar(root, "outcomes");
+  if (agg.outcomes.length) {
+    registerChart(new Chart(root.querySelector("#chart-outcomes"), {
+      type: "bar",
+      data: {
+        labels: agg.outcomes.map((o) => `${o.code} (n=${o.questionCount})`),
+        datasets: [{ label: "Başarı (%)", data: agg.outcomes.map((o) => o.percent), backgroundColor: "#0f766e", borderRadius: 8 }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 100, ticks: { callback: (v) => `%${v}` } } }, plugins: { legend: { display: false } } }
+    }));
+  }
+}
+
+// ============================================================================
+// 7. SÜREÇ BİLEŞENİ ANALİZİ
+// ============================================================================
+function renderProcess(root) {
+  const testId = adminState.ui.selectedTestId || "";
+  const cls = adminState.ui.selectedClassFilter || "ALL";
+  const evals = testId ? getLatestAttemptsForTest(testId, cls) : adminState.evaluatedAttempts.filter((e) => cls === "ALL" || e.classId === cls);
+  const agg = aggregateEvaluations(evals);
+
+  root.innerHTML = `
+    <div>
+      <h2 class="text-2xl font-black text-slate-900">Süreç Bileşeni Analizi</h2>
+      <p class="text-xs sm:text-sm text-slate-500 font-semibold">Öğrencilerin hangi süreç bileşeninde zorlandığını ve telafi gerektiren grubu tespit edin.</p>
+    </div>
+    ${renderTestFilterBar(testId, true, cls)}
+    ${agg.processes.length === 0 ? `<div class="bg-white rounded-3xl p-8 text-center border border-slate-200 font-bold text-slate-500">Seçili kapsamda veri bulunmuyor.</div>` : `
+      <div class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm"><h3 class="font-black text-slate-900 mb-3">Süreç Bileşeni Başarı Dağılımı</h3><div class="h-64"><canvas id="chart-process"></canvas></div></div>
+      <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+        ${agg.processes.map((p) => {
+          const struggling = evals.filter((ev) => {
+            const match = ev.processes.find((x) => x.code === p.code);
+            return match && match.percent < 60;
+          });
+          return `
+            <div class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm space-y-3">
+              <div class="flex items-center justify-between">
+                <span class="font-black text-teal-800">${escapeHtml(p.code)}</span>
+                <span class="px-2.5 py-0.5 rounded border font-black text-xs ${pctColor(p.percent)}">%${p.percent}</span>
+              </div>
+              <p class="text-xs font-semibold text-slate-700">${escapeHtml(p.text)}</p>
+              <div class="text-[11px] font-bold text-slate-500">Soru Sayısı: n=${p.questionCount} • Katılımcı: ${agg.count}</div>
+              <div class="w-full h-2.5 bg-slate-100 rounded-full overflow-hidden"><div class="h-full ${barColor(p.percent)}" style="width:${p.percent}%"></div></div>
+              <div class="pt-2 border-t border-slate-100 space-y-1">
+                <div class="text-[11px] font-black text-rose-700">Destek Gerektiren Öğrenciler (&lt;%60): ${struggling.length}</div>
+                <div class="flex flex-wrap gap-1">
+                  ${struggling.length === 0 ? `<span class="text-[11px] text-emerald-700 font-bold">Tüm öğrenciler %60 üzerinde!</span>` : struggling.slice(0, 10).map((s) => `<button type="button" data-open-stu="${escapeHtml(s.studentUid)}" class="px-2 py-0.5 rounded bg-rose-50 text-rose-800 text-[11px] font-bold hover:bg-rose-100">${escapeHtml(s.studentName)} (${escapeHtml(s.classId)})</button>`).join("")}
+                </div>
+              </div>
+            </div>`;
+        }).join("")}
+      </div>`}
+  `;
+
+  bindFilterBar(root, "process");
+  root.querySelectorAll("[data-open-stu]").forEach((b) => b.addEventListener("click", () => openStudentDetailModal(b.dataset.openStu)));
+  if (agg.processes.length) {
+    registerChart(new Chart(root.querySelector("#chart-process"), {
+      type: "bar",
+      data: {
+        labels: agg.processes.map((p) => `${p.code} (n=${p.questionCount})`),
+        datasets: [{ label: "Başarı (%)", data: agg.processes.map((p) => p.percent), backgroundColor: agg.processes.map((p) => p.percent >= 80 ? "#10b981" : p.percent >= 60 ? "#f59e0b" : "#f43f5e"), borderRadius: 8 }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 100, ticks: { callback: (v) => `%${v}` } } }, plugins: { legend: { display: false } } }
+    }));
+  }
+}
+
+// ============================================================================
+// 8. BİLİŞSEL BECERİ (BLOOM) ANALİZİ
+// ============================================================================
+function renderBloom(root) {
+  const testId = adminState.ui.selectedTestId || "";
+  const cls = adminState.ui.selectedClassFilter || "ALL";
+  const evals = testId ? getLatestAttemptsForTest(testId, cls) : adminState.evaluatedAttempts.filter((e) => cls === "ALL" || e.classId === cls);
+  const agg = aggregateEvaluations(evals);
+
+  root.innerHTML = `
+    <div>
+      <h2 class="text-2xl font-black text-slate-900">Bilişsel Beceri Analizi (Bloom Yenilenmiş Taksonomi)</h2>
+      <p class="text-xs sm:text-sm text-slate-500 font-semibold">Hatırlama’dan Değerlendirme ve Uyarlanmış Yaratma düzeyine kadar bilişsel profil analizi.</p>
+    </div>
+    ${renderTestFilterBar(testId, true, cls)}
+    ${agg.blooms.length === 0 ? `<div class="bg-white rounded-3xl p-8 text-center border border-slate-200 font-bold text-slate-500">Seçili kapsamda veri bulunmuyor.</div>` : `
+      <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+        <div class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm"><h3 class="font-black text-slate-900 mb-3">Bloom Radar Profili</h3><div class="h-72"><canvas id="chart-bloom-radar"></canvas></div></div>
+        <div class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm space-y-3">
+          <h3 class="font-black text-slate-900">Bilişsel Düzey Başarı Dökümü</h3>
+          ${agg.blooms.map((b) => `
+            <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 space-y-1">
+              <div class="flex justify-between items-center text-xs sm:text-sm">
+                <span class="font-black text-slate-800">${escapeHtml(b.level)} <span class="text-slate-500 font-bold">(n=${b.questionCount})</span></span>
+                <span class="px-2 py-0.5 rounded border font-black text-xs ${pctColor(b.percent)}">%${b.percent}</span>
+              </div>
+              <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden"><div class="h-full ${barColor(b.percent)}" style="width:${b.percent}%"></div></div>
+              ${b.questionCount === 1 ? `<div class="text-[11px] font-bold text-amber-700">⚠️ Ölçüm sayısı n=1${b.note ? ` — ${escapeHtml(b.note)}` : " (tek soruyla kesin yeterlilik hükmü verilmez)."}</div>` : ""}
+            </div>`).join("")}
+        </div>
+      </div>`}
+  `;
+
+  bindFilterBar(root, "bloom");
+  if (agg.blooms.length) {
+    registerChart(new Chart(root.querySelector("#chart-bloom-radar"), {
+      type: "radar",
+      data: {
+        labels: agg.blooms.map((b) => `${b.level} (n=${b.questionCount})`),
+        datasets: [{ label: "Başarı (%)", data: agg.blooms.map((b) => b.percent), backgroundColor: "rgba(15,118,110,0.22)", borderColor: "#0f766e", borderWidth: 2.5, pointBackgroundColor: "#0f766e" }]
+      },
+      options: { responsive: true, maintainAspectRatio: false, scales: { r: { beginAtZero: true, max: 100 } } }
+    }));
+  }
+}
+
+// ============================================================================
+// 9. SINIFLAR ARASI KARŞILAŞTIRMA (YALNIZCA AYNI TEST ÜZERİNDEN)
+// ============================================================================
+function renderCompare(root) {
+  const testId = adminState.ui.selectedTestId || adminState.tests[0]?.id || "";
+  const testObj = adminState.tests.find((t) => t.id === testId);
+
+  if (!testObj) {
+    root.innerHTML = `<div class="bg-white rounded-3xl p-8 text-center border border-slate-200 font-bold text-slate-500">Karşılaştırma yapabilmek için önce en az bir test yayınlamalısınız.</div>`;
+    return;
+  }
+
+  const classStats = CLASSES.map((cls) => {
+    const rosterCount = adminState.students.filter((s) => s.classId === cls && s.active !== false).length;
+    const evals = getLatestAttemptsForTest(testId, cls);
+    const agg = aggregateEvaluations(evals);
+    return { classId: cls, rosterCount, participantCount: evals.length, agg };
+  });
+
+  const allQuestions = (adminState.questionsByTest[testId] || []).sort((a, b) => a.number - b.number);
+  const processCodes = [...new Set(allQuestions.map((q) => q.processComponentCode))];
+  const outcomeCodes = [...new Set(allQuestions.map((q) => q.learningOutcomeCode))];
+  const bloomLevels = BLOOM_ORDER.filter((b) => allQuestions.some((q) => q.bloomLevel === b));
+
+  const palette = ["#0f766e", "#0284c7", "#6366f1", "#d97706", "#10b981", "#ec4899"];
+
+  root.innerHTML = `
+    <div>
+      <h2 class="text-2xl font-black text-slate-900">Sınıflar Arası Karşılaştırma</h2>
+      <p class="text-xs sm:text-sm text-slate-500 font-semibold">Ölçme geçerliliği gereği karşılaştırma <strong>yalnızca seçili aynı test</strong> üzerinden ve katılımcı sayıları (n) dikkate alınarak yapılır.</p>
+    </div>
+
+    ${renderTestFilterBar(testId, false, "ALL", true)}
+
+    <!-- Participation Notice Strip -->
+    <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
+      ${classStats.map((cs) => `
+        <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
+          <div class="flex items-center justify-between">
+            <span class="font-black text-lg text-teal-800">${escapeHtml(cs.classId)}</span>
+            <span class="px-2 py-0.5 rounded border text-xs font-black ${cs.participantCount ? pctColor(cs.agg.avgScore) : "bg-slate-100 text-slate-500"}">${cs.participantCount ? `%${cs.agg.avgScore}` : "-"}</span>
+          </div>
+          <div class="text-xs font-bold text-slate-600 mt-1">Katılım: <strong>${cs.participantCount}</strong> / ${cs.rosterCount} öğrenci</div>
+          <div class="text-[11px] text-slate-500 font-semibold">Ort: ${cs.agg.avgCorrect}D • ${cs.agg.avgWrong}Y • ${cs.agg.avgBlank}B</div>
+        </div>`).join("")}
+    </div>
+
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-5">
+      <div class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm"><h3 class="font-black text-slate-900 mb-2">1. Genel Başarı & Çıktı Karşılaştırması</h3><div class="h-64"><canvas id="cmp-general"></canvas></div></div>
+      <div class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm"><h3 class="font-black text-slate-900 mb-2">2. Süreç Bileşeni Karşılaştırması</h3><div class="h-64"><canvas id="cmp-process"></canvas></div></div>
+    </div>
+
+    <div class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm">
+      <h3 class="font-black text-slate-900 mb-2">3. Bilişsel Düzey (Bloom) Karşılaştırması</h3>
+      <div class="h-72"><canvas id="cmp-bloom"></canvas></div>
+    </div>
+
+    <!-- Question-by-Question Comparison Table -->
+    <section class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm space-y-3">
+      <h3 class="font-black text-slate-900">4. Soru Bazında Şube Başarı Karşılaştırma Tablosu (S1–S${allQuestions.length})</h3>
+      <div class="overflow-x-auto">
+        <table class="w-full text-xs border-collapse">
+          <thead>
+            <tr class="border-b-2 text-left text-slate-500">
+              <th class="py-2 px-2">Soru</th>
+              <th class="py-2 px-2">Süreç / Bloom</th>
+              ${classStats.map((cs) => `<th class="py-2 px-2 text-center">${escapeHtml(cs.classId)} (n=${cs.participantCount})</th>`).join("")}
+            </tr>
+          </thead>
+          <tbody class="divide-y divide-slate-100">
+            ${allQuestions.map((q) => `
+              <tr class="hover:bg-slate-50">
+                <td class="py-2 px-2 font-black text-slate-900">Soru ${q.number}</td>
+                <td class="py-2 px-2 text-slate-600 font-bold">${escapeHtml(q.processComponentCode)} • ${escapeHtml(q.bloomLevel)}</td>
+                ${classStats.map((cs) => {
+                  const it = cs.agg.items.find((x) => x.number === q.number);
+                  if (!it) return `<td class="py-2 px-2 text-center text-slate-400">-</td>`;
+                  return `<td class="py-2 px-2 text-center"><span class="px-2 py-0.5 rounded border font-black ${pctColor(it.successRate)}">%${it.successRate}</span></td>`;
+                }).join("")}
+              </tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+    </section>
+  `;
+
+  bindFilterBar(root, "compare", true);
+
+  // Chart 1: General + Outcomes
+  registerChart(new Chart(root.querySelector("#cmp-general"), {
+    type: "bar",
+    data: {
+      labels: ["Genel Başarı", ...outcomeCodes],
+      datasets: classStats.map((cs, i) => ({
+        label: `${cs.classId} (n=${cs.participantCount})`,
+        data: [cs.agg.avgScore, ...outcomeCodes.map((oc) => cs.agg.outcomes.find((x) => x.code === oc)?.percent ?? 0)],
+        backgroundColor: palette[i % palette.length],
+        borderRadius: 6
+      }))
+    },
+    options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 100, ticks: { callback: (v) => `%${v}` } } } }
+  }));
+
+  // Chart 2: Process Components
+  registerChart(new Chart(root.querySelector("#cmp-process"), {
+    type: "bar",
+    data: {
+      labels: processCodes,
+      datasets: classStats.map((cs, i) => ({
+        label: `${cs.classId} (n=${cs.participantCount})`,
+        data: processCodes.map((pc) => cs.agg.processes.find((x) => x.code === pc)?.percent ?? 0),
+        backgroundColor: palette[i % palette.length],
+        borderRadius: 6
+      }))
+    },
+    options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 100, ticks: { callback: (v) => `%${v}` } } } }
+  }));
+
+  // Chart 3: Bloom Levels
+  registerChart(new Chart(root.querySelector("#cmp-bloom"), {
+    type: "bar",
+    data: {
+      labels: bloomLevels,
+      datasets: classStats.map((cs, i) => ({
+        label: `${cs.classId} (n=${cs.participantCount})`,
+        data: bloomLevels.map((bl) => cs.agg.blooms.find((x) => x.level === bl)?.percent ?? 0),
+        backgroundColor: palette[i % palette.length],
+        borderRadius: 6
+      }))
+    },
+    options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 100, ticks: { callback: (v) => `%${v}` } } } }
+  }));
+}

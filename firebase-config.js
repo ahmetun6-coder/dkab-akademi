@@ -1,0 +1,25 @@
+// ============================================================================
+// DKAB AKADEMİ – ORTAK YAPILANDIRMA DOSYASI
+// ============================================================================
+// 1) Firebase Console > Proje Ayarları > Web Uygulaması bilgilerini aşağıya girin.
+// 2) İleride yeni şube (örn. "5/E") veya farklı sınıf düzeyi eklemek isterseniz
+//    yalnızca DKAB_CLASSES listesine eklemeniz yeterlidir; hiçbir HTML bozulmaz.
+// ============================================================================
+
+window.DKAB_FIREBASE_CONFIG = {
+  apiKey: "AIzaSyByKIJM49zNYnuwowGrJAqeFCMVu_cpgXQ",
+  authDomain: "dkab-akademi-6e866.firebaseapp.com",
+  projectId: "dkab-akademi-6e866",
+  storageBucket: "dkab-akademi-6e866.firebasestorage.app",
+  messagingSenderId: "64365779216",
+  appId: "1:64365779216:web:1169c0b3c6cb5cd378ad95"
+};
+
+// Sınıflar (Hem öğrenci giriş ekranında hem öğretmen panelinde otomatik görünür)
+window.DKAB_CLASSES = ["5/A", "5/B", "5/C", "5/D"];
+
+// Dersler (Gelecekte farklı dersler eklenmek istenirse hazır yapı)
+window.DKAB_COURSES = ["DKAB"];
+
+// Kurum / Platform Başlığı (Belge ve Raporlarda görünür)
+window.DKAB_PLATFORM_TITLE = "DKAB Akademi – 5. Sınıf Ölçme ve Değerlendirme";

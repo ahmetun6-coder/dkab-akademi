@@ -1,0 +1,162 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DKAB Akademi – Öğretmen Yönetim Paneli</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Nunito', system-ui, -apple-system, sans-serif; background: #f1f5f9; color: #0f172a; }
+    .geo-bg {
+      background-color: #0f766e;
+      background-image: radial-gradient(rgba(255,255,255,0.12) 1.5px, transparent 1.5px),
+                        radial-gradient(rgba(255,255,255,0.08) 1.5px, #0f766e 1.5px);
+      background-size: 26px 26px; background-position: 0 0, 13px 13px;
+    }
+    .nav-btn.active { background: #0f766e; color: #ffffff; box-shadow: 0 4px 12px rgba(15, 118, 110, 0.25); }
+    @page { size: A4 portrait; margin: 10mm; }
+    @media print {
+      body { background: #ffffff !important; margin: 0 !important; padding: 0 !important; }
+      .no-print { display: none !important; }
+      #print-stage { display: block !important; padding: 0 !important; margin: 0 !important; }
+      .print-break-avoid { break-inside: avoid; page-break-inside: avoid; }
+    }
+  </style>
+  <script src="firebase-config.js"></script>
+</head>
+<body class="min-h-screen">
+
+  <!-- LOADING OVERLAY -->
+  <div id="admin-loading" class="hidden no-print fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl p-6 max-w-xs w-full text-center shadow-2xl">
+      <div class="w-11 h-11 border-4 border-teal-600 border-t-transparent rounded-full animate-spin mx-auto mb-3"></div>
+      <p id="admin-loading-text" class="font-bold text-slate-800 text-sm">Yükleniyor...</p>
+    </div>
+  </div>
+
+  <!-- TOAST -->
+  <div id="admin-toast" class="hidden no-print fixed bottom-5 right-5 z-50 max-w-sm px-4 py-3 rounded-2xl shadow-xl font-bold text-sm text-white bg-slate-900"></div>
+
+  <!-- ======================================================================= -->
+  <!-- TEACHER LOGIN VIEW                                                      -->
+  <!-- ======================================================================= -->
+  <main id="admin-login-view" class="no-print min-h-screen flex items-center justify-center p-4">
+    <div class="w-full max-w-md">
+      <div class="geo-bg rounded-t-3xl p-7 text-white text-center shadow-lg">
+        <div class="w-14 h-14 mx-auto mb-3 rounded-2xl bg-white/15 border border-white/25 flex items-center justify-center text-2xl">🛡️</div>
+        <h1 class="text-2xl font-black">DKAB Akademi</h1>
+        <p class="text-teal-100 text-sm font-semibold mt-1">Öğretmen Yönetim ve Analiz Paneli</p>
+      </div>
+      <div class="bg-white rounded-b-3xl p-6 sm:p-7 shadow-xl border-x border-b border-slate-200 space-y-4">
+        <div id="admin-unconfigured-box" class="hidden p-4 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs sm:text-sm space-y-1.5">
+          <div class="font-black text-amber-900">⚠️ Firebase Bağlantısı Henüz Yapılandırılmadı</div>
+          <p>Öğretmen panelini kullanmak için <code>firebase-config.js</code> dosyasına kendi Firebase proje bilgilerinizi yapıştırıp kaydedin. Sistem sahte veritabanı ile çalışmaz.</p>
+        </div>
+
+        <form id="admin-login-form" class="space-y-4">
+          <div>
+            <label for="adm-email" class="block text-sm font-extrabold text-slate-700 mb-1">Öğretmen E-posta</label>
+            <input id="adm-email" type="email" required placeholder="ogretmen@okul.com"
+              class="w-full px-4 py-3 rounded-xl border-2 border-slate-200 focus:border-teal-600 focus:outline-none font-bold text-slate-800" />
+          </div>
+          <div>
+            <label for="adm-pass" class="block text-sm font-extrabold text-slate-700 mb-1">Şifre</label>
+            <input id="adm-pass" type="password" required placeholder="••••••••"
+              class="w-full px-4 py-3 rounded-xl border-2 border-slate-200 focus:border-teal-600 focus:outline-none font-bold text-slate-800" />
+          </div>
+          <div id="admin-login-error" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs font-bold"></div>
+          <button id="btn-admin-login" type="submit"
+            class="w-full py-3.5 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white font-extrabold shadow-lg shadow-teal-700/25 transition">
+            Güvenli Giriş Yap
+          </button>
+        </form>
+        <div class="pt-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-500">
+          <span>Sunucu Rol Doğrulamalı</span>
+          <a href="index.html" class="font-bold text-teal-700 hover:underline">← Öğrenci Ekranı</a>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ======================================================================= -->
+  <!-- AUTHENTICATED TEACHER WORKSPACE                                         -->
+  <!-- ======================================================================= -->
+  <div id="admin-app-view" class="hidden no-print min-h-screen flex flex-col lg:flex-row">
+    <!-- Mobile Topbar -->
+    <header class="lg:hidden sticky top-0 z-30 bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center gap-2.5">
+        <button id="btn-mobile-menu" type="button" class="p-2 rounded-xl bg-slate-100 text-slate-800 font-black">☰</button>
+        <div>
+          <div class="font-black text-slate-900 text-sm leading-tight">DKAB Akademi</div>
+          <div id="mobile-active-title" class="text-[11px] font-bold text-teal-700">Genel Bakış</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2">
+        <button id="btn-refresh-mobile" type="button" class="px-2.5 py-1.5 rounded-lg bg-teal-50 text-teal-800 text-xs font-extrabold">↻ Yenile</button>
+        <button id="btn-logout-mobile" type="button" class="px-2.5 py-1.5 rounded-lg bg-rose-50 text-rose-700 text-xs font-extrabold">Çıkış</button>
+      </div>
+    </header>
+
+    <!-- Sidebar Backdrop (Mobile) -->
+    <div id="sidebar-backdrop" class="hidden fixed inset-0 z-30 bg-slate-900/50 lg:hidden"></div>
+
+    <!-- Sidebar -->
+    <aside id="admin-sidebar" class="fixed lg:sticky top-0 left-0 z-40 h-screen w-68 bg-white border-r border-slate-200 flex flex-col -translate-x-full lg:translate-x-0 transition-transform duration-200 shrink-0">
+      <div class="p-5 border-b border-slate-100 flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl geo-bg text-white flex items-center justify-center font-black text-lg shrink-0">D</div>
+        <div class="min-w-0">
+          <div class="font-black text-slate-900 leading-tight truncate">DKAB Akademi</div>
+          <div id="sidebar-teacher-name" class="text-xs font-bold text-teal-700 truncate">Öğretmen Paneli</div>
+        </div>
+      </div>
+
+      <nav id="admin-nav" class="flex-1 overflow-y-auto p-3 space-y-1 text-sm font-bold text-slate-700">
+        <button data-section="overview" class="nav-btn active w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-slate-100 flex items-center gap-2.5 transition"><span>📊</span><span>1. Genel Bakış</span></button>
+        <button data-section="classes" class="nav-btn w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-slate-100 flex items-center gap-2.5 transition"><span>🏫</span><span>2. Sınıflarım</span></button>
+        <button data-section="students" class="nav-btn w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-slate-100 flex items-center gap-2.5 transition"><span>👩‍🎓</span><span>3. Öğrenciler & Kodlar</span></button>
+        <button data-section="tests" class="nav-btn w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-slate-100 flex items-center gap-2.5 transition"><span>📝</span><span>4. Test Yönetimi</span></button>
+        <button data-section="results" class="nav-btn w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-slate-100 flex items-center gap-2.5 transition"><span>✅</span><span>5. Sınav Sonuçları</span></button>
+        <button data-section="outcomes" class="nav-btn w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-slate-100 flex items-center gap-2.5 transition"><span>🎯</span><span>6. Öğrenme Alanı Analizi</span></button>
+        <button data-section="process" class="nav-btn w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-slate-100 flex items-center gap-2.5 transition"><span>🧩</span><span>7. Süreç Bileşeni Analizi</span></button>
+        <button data-section="bloom" class="nav-btn w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-slate-100 flex items-center gap-2.5 transition"><span>🧠</span><span>8. Bilişsel Beceri (Bloom)</span></button>
+        <button data-section="compare" class="nav-btn w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-slate-100 flex items-center gap-2.5 transition"><span>⚖️</span><span>9. Sınıflar Karşılaştırma</span></button>
+        <button data-section="classroom" class="nav-btn w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-slate-100 flex items-center gap-2.5 transition"><span>📋</span><span>10. Sınıf İçi Takip</span></button>
+        <button data-section="reports" class="nav-btn w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-slate-100 flex items-center gap-2.5 transition"><span>📥</span><span>11. Raporlar (CSV / PDF)</span></button>
+      </nav>
+
+      <div class="p-3 border-t border-slate-100 space-y-2">
+        <button id="btn-refresh-all" type="button" class="w-full py-2.5 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 font-extrabold text-xs transition">↻ Verileri Buluttan Yenile</button>
+        <div class="flex gap-2">
+          <a href="index.html" target="_blank" class="flex-1 text-center py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-bold text-xs">Öğrenci Ekranı</a>
+          <button id="btn-admin-logout" type="button" class="flex-1 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-xs">Çıkış</button>
+        </div>
+      </div>
+    </aside>
+
+    <!-- Main Dynamic Content -->
+    <main class="flex-1 min-w-0 p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full">
+      <div id="admin-main-content" class="space-y-6"></div>
+    </main>
+  </div>
+
+  <!-- GENERIC DETAIL MODAL (Student Profile / Attempt Review / Test Preview) -->
+  <div id="admin-modal" class="hidden no-print fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex items-center justify-center p-3 sm:p-5">
+    <div class="bg-white rounded-3xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl overflow-hidden">
+      <div class="px-5 py-4 border-b border-slate-200 flex items-center justify-between gap-3 bg-slate-50">
+        <h3 id="admin-modal-title" class="font-black text-slate-900 text-base sm:text-lg truncate"></h3>
+        <button id="admin-modal-close" type="button" class="w-9 h-9 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-black">✕</button>
+      </div>
+      <div id="admin-modal-body" class="flex-1 overflow-y-auto p-5 space-y-4"></div>
+    </div>
+  </div>
+
+  <!-- A4 PRINT STAGE (Hidden on screen, visible when printing cards/certificates/reports) -->
+  <section id="print-stage" class="hidden p-4 bg-white text-slate-900"></section>
+
+  <script type="module" src="admin-core.js"></script>
+</body>
+</html>
