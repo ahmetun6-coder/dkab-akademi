@@ -5,8 +5,8 @@ import {
 } from "./admin-core.js";
 
 let clsTab = "take"; // "take" | "report" | "presets"
-let activeClass = CLASSES[0] || "5/A";
-let activeDate = todayIso();
+let activeClass = "";
+let activeDate = "";
 let activeTopic = "";
 let draftRecords = {}; // { [uid]: { att, hw, pts, tags: [], note } }
 let reportClassFilter = "ALL";
@@ -30,7 +30,8 @@ function ensureDraftLoaded(force = false) {
 }
 
 export function renderClassroomModule(root) {
-  if (!CLASSES.includes(activeClass)) activeClass = CLASSES[0] || "5/A";
+  if (!activeClass || !CLASSES.includes(activeClass)) activeClass = CLASSES[0] || "5/A";
+  if (!activeDate) activeDate = todayIso();
   ensureDraftLoaded();
 
   root.innerHTML = `
@@ -352,7 +353,6 @@ function renderPresetsTab(container, root) {
     if (!label || !points) return;
     setLoading(true, "Etiket kaydediliyor...");
     try {
-      // Save defaults too if collection was empty so user doesn't lose defaults
       for (const cur of presets) {
         await setDoc(doc(db, "behaviorPresets", cur.id), { label: cur.label, points: cur.points }, { merge: true });
       }
