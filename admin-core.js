@@ -438,11 +438,11 @@ export async function loadAllAdminData() {
     adminState.attempts = attSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     adminState.evaluatedAttempts = adminState.attempts.map((a) => evaluateAttemptOfficial(a)).sort((a, b) => b.tsMillis - a.tsMillis);
     adminState.classroomSessions = clsSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-    const classConfigDoc = preSnap.docs.find((d) => d.id === "__class_list__");
+    const classConfigDoc = preSnap.docs.find((d) => d.id === "config_class_list");
     if (classConfigDoc && Array.isArray(classConfigDoc.data().items) && classConfigDoc.data().items.length) {
       CLASSES.splice(0, CLASSES.length, ...classConfigDoc.data().items);
     }
-    const presetDocs = preSnap.docs.filter((d) => d.id !== "__class_list__");
+    const presetDocs = preSnap.docs.filter((d) => d.id !== "config_class_list");
     adminState.behaviorPresets = presetDocs.length ? presetDocs.map((d) => ({ id: d.id, ...d.data() })) : [...DEFAULT_BEHAVIOR_PRESETS];
     adminState.weeklyBriefs = wbSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.weekNumber || 0) - (a.weekNumber || 0));
 
@@ -473,7 +473,7 @@ export function navigateTo(section) {
 }
 
 async function saveClassesToCloud() {
-  await setDoc(doc(db, "behaviorPresets", "__class_list__"), {
+  await setDoc(doc(db, "behaviorPresets", "config_class_list"), {
     items: [...CLASSES],
     updatedAt: serverTimestamp()
   });
