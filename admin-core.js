@@ -162,15 +162,33 @@ export function closeModal() {
 
 export function triggerPrintHtml(html) {
   const stage = $("print-stage");
-  stage.innerHTML = html;
+  const appView = $("admin-app-view");
+  stage.innerHTML = `
+    <div class="no-print sticky top-0 z-50 mb-4 p-3 rounded-2xl bg-slate-900 text-white flex flex-wrap items-center justify-between gap-2 shadow-lg">
+      <div class="text-xs sm:text-sm font-bold">📄 A4 Önizleme (Yazdır penceresinden "PDF olarak kaydet" seçin)</div>
+      <div class="flex gap-2">
+        <button id="btn-stage-print" type="button" class="px-4 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-black text-xs">🖨️ Yazdır / PDF Kaydet</button>
+        <button id="btn-stage-close" type="button" class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-500 text-white font-black text-xs">✕ Panele Dön</button>
+      </div>
+    </div>
+    <div class="print-content">${html}</div>
+  `;
+  if (appView) appView.classList.add("hidden");
   stage.classList.remove("hidden");
+  window.scrollTo({ top: 0, behavior: "instant" });
+
+  const closeStage = () => {
+    stage.classList.add("hidden");
+    stage.innerHTML = "";
+    if (appView) appView.classList.remove("hidden");
+  };
+
+  stage.querySelector("#btn-stage-close")?.addEventListener("click", closeStage);
+  stage.querySelector("#btn-stage-print")?.addEventListener("click", () => window.print());
+
   setTimeout(() => {
-    window.print();
-    setTimeout(() => {
-      stage.classList.add("hidden");
-      stage.innerHTML = "";
-    }, 300);
-  }, 150);
+    try { window.print(); } catch {}
+  }, 350);
 }
 
 export function downloadCsv(filename, headers, rows) {
@@ -420,7 +438,12 @@ export async function loadAllAdminData() {
     adminState.attempts = attSnap.docs.map((d) => ({ id: d.id, ...d.data() }));
     adminState.evaluatedAttempts = adminState.attempts.map((a) => evaluateAttemptOfficial(a)).sort((a, b) => b.tsMillis - a.tsMillis);
     adminState.classroomSessions = clsSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.date || "").localeCompare(a.date || ""));
-    adminState.behaviorPresets = preSnap.docs.length ? preSnap.docs.map((d) => ({ id: d.id, ...d.data() })) : [...DEFAULT_BEHAVIOR_PRESETS];
+    const classConfigDoc = preSnap.docs.find((d) => d.id === "__class_list__");
+    if (classConfigDoc && Array.isArray(classConfigDoc.data().items) && classConfigDoc.data().items.length) {
+      CLASSES.splice(0, CLASSES.length, ...classConfigDoc.data().items);
+    }
+    const presetDocs = preSnap.docs.filter((d) => d.id !== "__class_list__");
+    adminState.behaviorPresets = presetDocs.length ? presetDocs.map((d) => ({ id: d.id, ...d.data() })) : [...DEFAULT_BEHAVIOR_PRESETS];
     adminState.weeklyBriefs = wbSnap.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.weekNumber || 0) - (a.weekNumber || 0));
 
     if (!adminState.ui.selectedTestId && adminState.tests.length > 0) adminState.ui.selectedTestId = adminState.tests[0].id;
@@ -449,6 +472,104 @@ export function navigateTo(section) {
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
 
+async function saveClassesToCloud() {
+  await setDoc(doc(db, "behaviorPresets", "__class_list__"), {
+    items: [...CLASSES],
+    updatedAt: serverTimestamp()
+  });
+}
+
+function mountClassManagerCard(root) {
+  const existing = root.querySelector("#class-manager-card");
+  if (existing) existing.remove();
+
+  const card = document.createElement("section");
+  card.id = "class-manager-card";
+  card.className = "bg-white rounded-3xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-3 mb-5";
+  card.innerHTML = `
+    <div class="flex flex-wrap items-center justify-between gap-2">
+      <div>
+        <h3 class="text-base sm:text-lg font-black text-slate-900">🏫 Sınıf / Şube Yönetimi</h3>
+        <p class="text-xs text-slate-500 font-semibold">Buradan yeni sınıf ekleyebilir veya kullanmadığınız şubeleri silebilirsiniz. Değişiklikler tüm sekmelere anında yansır.</p>
+      </div>
+    </div>
+    <form id="cls-mgr-add-form" class="flex flex-wrap gap-2">
+      <input id="cls-mgr-input" type="text" required maxlength="24" placeholder="Yeni sınıf adı (örn: 4/A, 6/B, Özel Eğitim)..."
+        class="flex-1 min-w-[200px] px-3.5 py-2 rounded-xl border-2 border-slate-200 text-sm font-bold focus:border-teal-600 focus:outline-none" />
+      <button type="submit" class="px-5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-black text-xs sm:text-sm shadow-xs">➕ Sınıf Ekle</button>
+    </form>
+    <div class="flex flex-wrap gap-2 pt-1">
+      ${CLASSES.map((c) => {
+        const cnt = adminState.students.filter((s) => s.classId === c && s.active !== false).length;
+        return `
+          <div class="inline-flex items-center gap-2 pl-3 pr-1.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-extrabold text-slate-800">
+            <span>${escapeHtml(c)}</span>
+            <span class="px-1.5 py-0.5 rounded-md bg-teal-100 text-teal-800 text-[10px] font-black">${cnt} öğr.</span>
+            <button type="button" data-del-class="${escapeHtml(c)}" title="Sınıfı Sil"
+              class="w-6 h-6 rounded-lg bg-rose-50 hover:bg-rose-600 text-rose-700 hover:text-white font-black text-xs transition flex items-center justify-center">✕</button>
+          </div>`;
+      }).join("")}
+    </div>
+  `;
+
+  root.prepend(card);
+
+  card.querySelector("#cls-mgr-add-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const inp = card.querySelector("#cls-mgr-input");
+    const raw = inp.value.trim().replace(/\s+/g, " ");
+    if (!raw) return;
+    if (CLASSES.some((c) => c.toLowerCase() === raw.toLowerCase())) {
+      showToast(`"${raw}" sınıfı zaten listede var.`, "warn");
+      return;
+    }
+    setLoading(true, "Yeni sınıf ekleniyor...");
+    try {
+      CLASSES.push(raw);
+      await saveClassesToCloud();
+      showToast(`"${raw}" sınıfı eklendi.`);
+      renderActiveSection();
+    } catch (err) {
+      CLASSES.pop();
+      showToast("Sınıf eklenemedi: " + err.message, "err");
+    } finally {
+      setLoading(false);
+    }
+  });
+
+  card.querySelectorAll("[data-del-class]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      const target = btn.dataset.delClass;
+      if (CLASSES.length <= 1) {
+        showToast("Sistemde en az 1 sınıf kalmalıdır.", "warn");
+        return;
+      }
+      const stuCount = adminState.students.filter((s) => s.classId === target && s.active !== false).length;
+      const msg = stuCount > 0
+        ? `"${target}" sınıfında ${stuCount} kayıtlı öğrenci var. Sınıfı silerseniz öğrenciler veritabanında saklanır ancak menülerde görünmez. Yine de silinsin mi?`
+        : `"${target}" sınıfını listeden silmek istiyor musunuz?`;
+      if (!confirm(msg)) return;
+
+      const idx = CLASSES.indexOf(target);
+      if (idx === -1) return;
+      setLoading(true, "Sınıf siliniyor...");
+      try {
+        CLASSES.splice(idx, 1);
+        await saveClassesToCloud();
+        if (adminState.ui.selectedClassFilter === target) adminState.ui.selectedClassFilter = "ALL";
+        if (adminState.ui.selectedClassDetail === target) adminState.ui.selectedClassDetail = null;
+        showToast(`"${target}" sınıfı silindi.`);
+        renderActiveSection();
+      } catch (err) {
+        CLASSES.splice(idx, 0, target);
+        showToast("Sınıf silinemedi: " + err.message, "err");
+      } finally {
+        setLoading(false);
+      }
+    });
+  });
+}
+
 export function renderActiveSection() {
   destroyCharts();
   const root = $("admin-main-content");
@@ -458,7 +579,10 @@ export function renderActiveSection() {
   else if (sec === "classroom") renderClassroomModule(root);
   else if (sec === "reports") renderReportsModule(root);
   else if (sec === "weekly") renderWeeklyBriefModule(root);
-  else renderAnalyticsSection(root, sec);
+  else {
+    renderAnalyticsSection(root, sec);
+    if (sec === "classes") mountClassManagerCard(root);
+  }
 }
 
 function openMobileSidebar() { $("admin-sidebar").classList.remove("-translate-x-full"); $("sidebar-backdrop").classList.remove("hidden"); }
