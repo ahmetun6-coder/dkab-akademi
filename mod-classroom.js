@@ -252,7 +252,206 @@ function renderReportTab(container, root) {
     downloadCsv(`dkab-sinif-ici-${reportClassFilter}`, ["Sınıf","Öğrenci","Var","Yok","Geç","Ödev %","Davranış Net","Öneri Puan"], rows.map((r) => [r.student.classId, r.student.fullName, r.varCount, r.yokCount, r.gecCount, r.hwPercent ?? "", r.netPts, r.suggestedScore ?? ""]));
   });
   container.querySelector("#btn-cls-rep-pdf").addEventListener("click", () => {
-    triggerPrintHtml(`<h1>Sınıf İçi Takip Raporu</h1><table class="w-full text-xs border-collapse border"><thead><tr><th class="border p-1">Sınıf</th><th class="border p-1">Öğrenci</th><th class="border p-1">Var/Yok/Geç</th><th class="border p-1">Ödev %</th><th class="border p-1">Davranış Net</th></tr></thead><tbody>${rows.map((r) => `<tr><td class="border p-1">${escapeHtml(r.student.classId)}</td><td class="border p-1">${escapeHtml(r.student.fullName)}</td><td class="border p-1 text-center">${r.varCount}/${r.yokCount}/${r.gecCount}</td><td class="border p-1 text-center">${r.hwPercent !== null ? `%${r.hwPercent}` : "-"}</td><td class="border p-1 text-center">${r.netPts}</td></tr>`).join("")}</tbody></table>`);
+    const todayStr = new Date().toLocaleDateString("tr-TR", { day: "2-digit", month: "long", year: "numeric" });
+    const targetClasses = reportClassFilter === "ALL"
+      ? CLASSES.filter((c) => rows.some((r) => r.student.classId === c))
+      : [reportClassFilter];
+
+    const presets = adminState.behaviorPresets || [];
+    const posPresets = presets.filter((p) => Number(p.points) > 0).sort((a, b) => a.points - b.points);
+    const negPresets = presets.filter((p) => Number(p.points) < 0).sort((a, b) => b.points - a.points);
+
+    const summarizeTags = (history) => {
+      const posMap = {};
+      const negMap = {};
+      (history || []).forEach((h) => {
+        (h.tags || []).forEach((rawTag) => {
+          const t = String(rawTag || "").trim();
+          if (!t) return;
+          const isNeg = t.startsWith("-");
+          const target = isNeg ? negMap : posMap;
+          if (!target[t]) target[t] = { tag: t, count: 0, dates: [] };
+          target[t].count++;
+          if (h.date) {
+            const parts = h.date.split("-");
+            const shortDate = parts.length === 3 ? `${parts[2]}.${parts[1]}` : h.date;
+            if (!target[t].dates.includes(shortDate)) target[t].dates.push(shortDate);
+          }
+        });
+      });
+      return {
+        pos: Object.values(posMap),
+        neg: Object.values(negMap)
+      };
+    };
+
+    const pagesHtml = targetClasses.map((clsName, pageIdx) => {
+      const clsRows = rows.filter((r) => r.student.classId === clsName);
+      const clsSessions = adminState.classroomSessions.filter((s) => s.classId === clsName);
+      const totalStudents = clsRows.length;
+      const totalVar = clsRows.reduce((s, r) => s + r.varCount, 0);
+      const totalYok = clsRows.reduce((s, r) => s + r.yokCount, 0);
+      const totalGec = clsRows.reduce((s, r) => s + r.gecCount, 0);
+      const totalAtt = totalVar + totalYok + totalGec;
+      const attRate = totalAtt > 0 ? `%${Math.round((totalVar / totalAtt) * 100)}` : "-";
+
+      const totalHwDone = clsRows.reduce((s, r) => s + r.hwDone, 0);
+      const totalHwPart = clsRows.reduce((s, r) => s + r.hwPartial, 0);
+      const totalHwMiss = clsRows.reduce((s, r) => s + r.hwMissing, 0);
+      const hwRows = clsRows.filter((r) => r.hwPercent !== null);
+      const avgHw = hwRows.length ? `%${Math.round(hwRows.reduce((s, r) => s + r.hwPercent, 0) / hwRows.length)}` : "-";
+
+      const totalPos = clsRows.reduce((s, r) => s + r.posPts, 0);
+      const totalNeg = clsRows.reduce((s, r) => s + r.negPts, 0);
+      const clsNet = totalPos + totalNeg;
+
+      const scoredRows = clsRows.filter((r) => r.suggestedScore !== null);
+      const avgSuggested = scoredRows.length ? Math.round(scoredRows.reduce((s, r) => s + r.suggestedScore, 0) / scoredRows.length) : "-";
+
+      const topStudents = [...clsRows]
+        .filter((r) => r.suggestedScore !== null && r.netPts > 0)
+        .sort((a, b) => (b.suggestedScore - a.suggestedScore) || (b.netPts - a.netPts))
+        .slice(0, 3);
+
+      const supportStudents = [...clsRows]
+        .filter((r) => r.netPts < 0 || r.yokCount > 0 || (r.hwPercent !== null && r.hwPercent < 60))
+        .sort((a, b) => (a.netPts - b.netPts) || ((a.suggestedScore ?? 100) - (b.suggestedScore ?? 100)))
+        .slice(0, 3);
+
+      const sessionsText = clsSessions.length
+        ? clsSessions.slice(0, 8).map((s) => `${escapeHtml(s.date)}${s.topic ? ` (${escapeHtml(s.topic)})` : ""}`).join(" • ")
+        : "Henüz oturum kaydı yok";
+
+      return `
+        <div style="font-family: 'Nunito', 'DejaVu Sans', system-ui, sans-serif; color: #0f172a; padding: 4px; ${pageIdx > 0 ? "page-break-before: always; break-before: page;" : ""}">
+          <!-- ÜST BAŞLIK -->
+          <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:3px solid #0f766e; padding-bottom:10px; margin-bottom:12px;">
+            <div style="display:flex; align-items:center; gap:10px;">
+              <div style="background:#0f766e; color:#ffffff; font-size:18px; font-weight:900; padding:7px 14px; border-radius:10px; text-align:center; line-height:1.1;">
+                ${escapeHtml(clsName)}
+                <div style="font-size:8px; font-weight:700; opacity:0.85; letter-spacing:0.5px; margin-top:2px;">ŞUBE RAPORU</div>
+              </div>
+              <div>
+                <div style="font-size:9px; font-weight:800; color:#0f766e; text-transform:uppercase; letter-spacing:0.7px;">DKAB Akademi • 5. Sınıf Din Kültürü ve Ahlak Bilgisi</div>
+                <div style="font-size:17px; font-weight:900; color:#0f172a; line-height:1.2;">Sınıf İçi Takip ve Değerlendirme Raporu</div>
+                <div style="font-size:10px; font-weight:700; color:#475569;">Yoklama, Ödev, Artı/Eksi Davranış Gerekçeleri ve Öğretmen Gözlemleri</div>
+              </div>
+            </div>
+            <div style="text-align:right; font-size:9.5px; color:#475569; line-height:1.45;">
+              <div>Rapor Tarihi: <strong style="color:#0f172a;">${todayStr}</strong></div>
+              <div>Kayıtlı Oturum: <strong style="color:#0f172a;">${clsSessions.length} Ders</strong></div>
+              <div>Aktif Öğrenci: <strong style="color:#0f172a;">${totalStudents} Öğrenci</strong></div>
+            </div>
+          </div>
+
+          <!-- 4'LÜ ÖZET KARTLARI -->
+          <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:10px;">
+            <div style="background:#f0fdfa; border:1px solid #99f6e4; border-radius:8px; padding:7px 8px; text-align:center;">
+              <div style="font-size:8px; font-weight:800; color:#0f766e;">DEVAM ORANI</div>
+              <div style="font-size:16px; font-weight:900; color:#134e4a;">${attRate}</div>
+              <div style="font-size:8.5px; color:#475569; font-weight:700;">${totalVar} Var • ${totalYok} Yok • ${totalGec} Geç</div>
+            </div>
+            <div style="background:#eef2ff; border:1px solid #c7d2fe; border-radius:8px; padding:7px 8px; text-align:center;">
+              <div style="font-size:8px; font-weight:800; color:#4338ca;">ÖDEV ORTALAMASI</div>
+              <div style="font-size:16px; font-weight:900; color:#312e81;">${avgHw}</div>
+              <div style="font-size:8.5px; color:#475569; font-weight:700;">${totalHwDone} Yaptı • ${totalHwPart} Eksik • ${totalHwMiss} Yok</div>
+            </div>
+            <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:7px 8px; text-align:center;">
+              <div style="font-size:8px; font-weight:800; color:#15803d;">DAVRANIŞ DENGESİ</div>
+              <div style="font-size:16px; font-weight:900; color:#14532d;">+${totalPos} / ${totalNeg}</div>
+              <div style="font-size:8.5px; color:#475569; font-weight:700;">Sınıf Net: ${clsNet > 0 ? "+" : ""}${clsNet} Puan</div>
+            </div>
+            <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:7px 8px; text-align:center;">
+              <div style="font-size:8px; font-weight:800; color:#b45309;">ORT. ÖNERİ PUAN</div>
+              <div style="font-size:16px; font-weight:900; color:#78350f;">${avgSuggested}</div>
+              <div style="font-size:8.5px; color:#475569; font-weight:700;">100 Üzerinden</div>
+            </div>
+          </div>
+
+          <!-- ÖNE ÇIKANLAR & DESTEK GEREKENLER -->
+          <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:10px;">
+            <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:7px 10px;">
+              <div style="font-size:9px; font-weight:900; color:#166534; margin-bottom:3px;">★ Öne Çıkan Öğrenciler</div>
+              ${topStudents.length ? `<ul style="margin:0; padding-left:14px; font-size:8.8px; color:#1e293b;">${topStudents.map((r) => `<li><strong>${escapeHtml(r.student.fullName)}</strong> — Net: +${r.netPts} • Öneri: ${r.suggestedScore}</li>`).join("")}</ul>` : `<div style="font-size:8.5px; color:#64748b;">Henüz öne çıkan kayıt yok.</div>`}
+            </div>
+            <div style="background:#fff1f2; border:1px solid #fecdd3; border-radius:8px; padding:7px 10px;">
+              <div style="font-size:9px; font-weight:900; color:#9f1239; margin-bottom:3px;">! Takip / Destek Gereken Öğrenciler</div>
+              ${supportStudents.length ? `<ul style="margin:0; padding-left:14px; font-size:8.8px; color:#1e293b;">${supportStudents.map((r) => `<li><strong>${escapeHtml(r.student.fullName)}</strong> — Net: ${r.netPts > 0 ? "+" : ""}${r.netPts}${r.yokCount ? ` • ${r.yokCount} Yok` : ""} • Öneri: ${r.suggestedScore ?? "-"}</li>`).join("")}</ul>` : `<div style="font-size:8.5px; color:#64748b;">Olumsuz kayıt bulunmuyor.</div>`}
+            </div>
+          </div>
+
+          <!-- AYRINTILI ÖĞRENCİ TABLOSU -->
+          <table style="width:100%; border-collapse:collapse; font-size:9.2px; margin-bottom:10px;">
+            <thead>
+              <tr style="background:#0f766e; color:#ffffff;">
+                <th style="border:1px solid #0d9488; padding:5px 3px; width:22px;">#</th>
+                <th style="border:1px solid #0d9488; padding:5px 6px; text-align:left; width:118px;">Öğrenci Adı Soyadı</th>
+                <th style="border:1px solid #0d9488; padding:5px 3px; width:50px;">Yoklama<br/><span style="font-weight:500; font-size:7.5px;">V/Y/G</span></th>
+                <th style="border:1px solid #0d9488; padding:5px 3px; width:62px;">Ödev<br/><span style="font-weight:500; font-size:7.5px;">T/E/Y (%)</span></th>
+                <th style="border:1px solid #0d9488; padding:5px 3px; width:46px;">Artı/Eksi</th>
+                <th style="border:1px solid #0d9488; padding:5px 3px; width:36px;">Net</th>
+                <th style="border:1px solid #0d9488; padding:5px 3px; width:42px;">Öneri<br/>Puan</th>
+                <th style="border:1px solid #0d9488; padding:5px 6px; text-align:left;">Davranış Gerekçeleri (Neye Artı / Neye Eksi Verildi?) & Not</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${clsRows.map((r, i) => {
+                const bg = i % 2 === 0 ? "#ffffff" : "#f8fafc";
+                const netPill = r.netPts > 0 ? "background:#dcfce7; color:#166534;" : r.netPts < 0 ? "background:#ffe4e6; color:#9f1239;" : "background:#f1f5f9; color:#475569;";
+                const scorePill = r.suggestedScore === null ? "background:#f1f5f9; color:#64748b;" : r.suggestedScore >= 85 ? "background:#dcfce7; color:#166534;" : r.suggestedScore >= 70 ? "background:#fef3c7; color:#92400e;" : "background:#ffe4e6; color:#9f1239;";
+                const hwText = (r.hwDone + r.hwPartial + r.hwMissing) > 0 ? `${r.hwDone}/${r.hwPartial}/${r.hwMissing} (%${r.hwPercent})` : "-";
+                const { pos, neg } = summarizeTags(r.history);
+
+                const posBadges = pos.map((p) => `<span style="display:inline-block; background:#dcfce7; color:#166534; border:1px solid #bbf7d0; border-radius:4px; padding:1px 4px; margin:1px 2px 1px 0; font-size:8px; font-weight:800;">✓ ${escapeHtml(p.tag)}${p.count > 1 ? ` ×${p.count}` : ""}${p.dates.length ? ` (${p.dates.join(",")})` : ""}</span>`).join("");
+                const negBadges = neg.map((n) => `<span style="display:inline-block; background:#ffe4e6; color:#9f1239; border:1px solid #fecdd3; border-radius:4px; padding:1px 4px; margin:1px 2px 1px 0; font-size:8px; font-weight:800;">✕ ${escapeHtml(n.tag)}${n.count > 1 ? ` ×${n.count}` : ""}${n.dates.length ? ` (${n.dates.join(",")})` : ""}</span>`).join("");
+                const noteHtml = r.notes.length ? `<div style="margin-top:2px; font-size:8px; color:#334155; font-style:italic;">💬 ${r.notes.map((n) => escapeHtml(n)).join(" • ")}</div>` : "";
+                const detailCell = (posBadges || negBadges || noteHtml) ? `${posBadges}${negBadges}${noteHtml}` : `<span style="color:#94a3b8; font-size:8px;">Kayıt yok</span>`;
+
+                return `
+                  <tr style="background:${bg}; page-break-inside:avoid;">
+                    <td style="border:1px solid #cbd5e1; padding:4px 3px; text-align:center; font-weight:700; color:#64748b;">${i + 1}</td>
+                    <td style="border:1px solid #cbd5e1; padding:4px 6px; font-weight:800; color:#0f172a;">${escapeHtml(r.student.fullName)}</td>
+                    <td style="border:1px solid #cbd5e1; padding:4px 3px; text-align:center; font-weight:700;">${r.varCount}/${r.yokCount}/${r.gecCount}</td>
+                    <td style="border:1px solid #cbd5e1; padding:4px 3px; text-align:center; font-weight:700; font-size:8.5px;">${hwText}</td>
+                    <td style="border:1px solid #cbd5e1; padding:4px 3px; text-align:center; font-size:8.5px; font-weight:800;">
+                      <span style="color:#166534;">+${r.posPts}</span> / <span style="color:#9f1239;">${r.negPts}</span>
+                    </td>
+                    <td style="border:1px solid #cbd5e1; padding:4px 3px; text-align:center;">
+                      <span style="display:inline-block; padding:1px 5px; border-radius:8px; font-weight:900; font-size:8.5px; ${netPill}">${r.netPts > 0 ? "+" : ""}${r.netPts}</span>
+                    </td>
+                    <td style="border:1px solid #cbd5e1; padding:4px 3px; text-align:center;">
+                      <span style="display:inline-block; padding:1px 5px; border-radius:8px; font-weight:900; font-size:8.5px; ${scorePill}">${r.suggestedScore ?? "-"}</span>
+                    </td>
+                    <td style="border:1px solid #cbd5e1; padding:4px 5px; text-align:left; line-height:1.3;">${detailCell}</td>
+                  </tr>`;
+              }).join("")}
+            </tbody>
+          </table>
+
+          <!-- DAVRANIŞ PUANLAMA KRİTERLERİ (LEJANT) -->
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:7px 9px; margin-bottom:10px; font-size:8px; line-height:1.45;">
+            <div style="font-weight:900; color:#0f766e; margin-bottom:3px;">📋 Davranış Puanlama Kriterleri (Neye Artı / Neye Eksi Verilir?)</div>
+            <div><strong style="color:#166534;">Artı (+):</strong> ${posPresets.map((p) => `+${p.points} ${escapeHtml(p.label)}`).join(" • ")}</div>
+            <div><strong style="color:#9f1239;">Eksi (-):</strong> ${negPresets.map((p) => `${p.points} ${escapeHtml(p.label)}`).join(" • ")}</div>
+            <div style="margin-top:3px; color:#475569;"><strong>Değerlendirilen Oturumlar (${escapeHtml(clsName)}):</strong> ${sessionsText}</div>
+          </div>
+
+          <!-- ALT BİLGİ & İMZA -->
+          <div style="display:flex; justify-content:space-between; align-items:flex-end; border-top:1.5px solid #cbd5e1; padding-top:8px; font-size:8.2px; color:#64748b;">
+            <div>
+              <div><strong>Not:</strong> Öneri puanı; taban 80 puan üzerine ödev başarısı, davranış net puanı ve devam durumuna göre hesaplanır.</div>
+              <div>DKAB Akademi Sınıf İçi Takip Sistemi • ${escapeHtml(clsName)} Şubesi</div>
+            </div>
+            <div style="text-align:center; width:150px;">
+              <div style="border-bottom:1px solid #475569; height:22px; margin-bottom:3px;"></div>
+              <div style="font-weight:800; color:#0f172a; font-size:9px;">DKAB Öğretmeni</div>
+            </div>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    triggerPrintHtml(pagesHtml);
   });
 }
 
