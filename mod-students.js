@@ -1,5 +1,5 @@
 import {
-  adminState, CLASSES, PLATFORM_TITLE, db, doc, setDoc, updateDoc, serverTimestamp,
+  adminState, CLASSES, PLATFORM_TITLE, db, doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp,
   provisionStudentAuthAccount, loadAllAdminData, openStudentDetailModal,
   escapeHtml, normalizeCode, classToSlug, setLoading, showToast, downloadCsv, triggerPrintHtml
 } from "./admin-core.js";
@@ -84,6 +84,7 @@ export function renderStudentsModule(root) {
         <p class="text-xs sm:text-sm text-slate-500 font-semibold">Excel/e-Okul listesini yapıştırarak tüm sınıfı tek seferde oluşturun ve A4 giriş kartlarını yazdırın.</p>
       </div>
       <div class="flex flex-wrap gap-2">
+        <button id="btn-regenerate-codes" type="button" class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs sm:text-sm shadow">🔄 Seçili Sınıfın Kodlarını Yenile</button>
         <button id="btn-print-login-cards" type="button" class="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-xs sm:text-sm shadow">🪪 A4 Kes–Dağıt Giriş Kartları</button>
         <button id="btn-export-student-csv" type="button" class="px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-extrabold text-xs sm:text-sm shadow">📥 Kod Listesi (CSV)</button>
       </div>
@@ -366,5 +367,116 @@ export function renderStudentsModule(root) {
         </div>
       </div>`;
     triggerPrintHtml(html);
+  });
+
+  // Veri Kayıpsız Sınıf Kodlarını Yenileme (Eski kodu iptal eder, sınav/yoklama verilerini yeni koda taşır)
+  root.querySelector("#btn-regenerate-codes").addEventListener("click", async () => {
+    if (stuClassFilter === "ALL") {
+      showToast("Kod yenilemek için önce aşağıdan tek bir sınıf (örn: 5/A) seçin.", "warn");
+      return;
+    }
+    const targets = adminState.students.filter((s) => s.classId === stuClassFilter && s.active !== false);
+    if (!targets.length) {
+      showToast(`${stuClassFilter} sınıfında aktif öğrenci bulunamadı.`, "warn");
+      return;
+    }
+    const onay = confirm(
+      `${stuClassFilter} sınıfındaki ${targets.length} aktif öğrencinin erişim kodları YENİLENECEK.\n\n` +
+      `• Eski kodlar anında geçersiz olacak.\n` +
+      `• Geçmiş sınav sonuçları ve yoklama kayıtları KORUNACAK.\n\nDevam edilsin mi?`
+    );
+    if (!onay) return;
+
+    let okCount = 0;
+    let errCount = 0;
+    setLoading(true, `0 / ${targets.length} öğrenci kodu yenileniyor...`);
+
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        const stu = targets[i];
+        const oldUid = stu.uid;
+        setLoading(true, `${i + 1} / ${targets.length}: ${stu.fullName} yenileniyor...`);
+
+        try {
+          const newCode = generateUniqueAccessCode(stu.classId, existingCodes);
+          const newNorm = normalizeCode(newCode);
+          const { uid: newUid } = await provisionStudentAuthAccount(newNorm);
+
+          // 1. Yeni öğrenci ve kullanıcı profilini oluştur
+          await setDoc(doc(db, "students", newUid), {
+            fullName: stu.fullName,
+            schoolNo: stu.schoolNo || "",
+            classId: stu.classId,
+            accessCode: newCode,
+            active: true,
+            createdAt: stu.createdAt || serverTimestamp(),
+            codeUpdatedAt: serverTimestamp()
+          });
+          await setDoc(doc(db, "users", newUid), {
+            role: "student",
+            classId: stu.classId,
+            fullName: stu.fullName,
+            createdAt: serverTimestamp()
+          });
+
+          // 2. Geçmiş sınav girişimlerini ve cevaplarını yeni UID'ye taşı
+          const stuAttempts = adminState.attempts.filter((a) => a.studentUid === oldUid);
+          const migratedTests = new Set();
+          for (const att of stuAttempts) {
+            await updateDoc(doc(db, "testAttempts", att.id), { studentUid: newUid });
+            try { await updateDoc(doc(db, "studentAnswers", att.id), { studentUid: newUid }); } catch {}
+            migratedTests.add(att.testId);
+          }
+
+          // 3. Tamamlanan test kilitlerini (completedTests) taşı
+          for (const tid of migratedTests) {
+            const oldLockRef = doc(db, "completedTests", `${tid}_${oldUid}`);
+            const oldLockSnap = await getDoc(oldLockRef);
+            if (oldLockSnap.exists()) {
+              await setDoc(doc(db, "completedTests", `${tid}_${newUid}`), {
+                ...oldLockSnap.data(),
+                studentUid: newUid
+              });
+              await deleteDoc(oldLockRef);
+            }
+          }
+
+          // 4. Sınıf içi yoklama/ödev/davranış kayıtlarını taşı
+          for (const sess of adminState.classroomSessions) {
+            if (sess.records && sess.records[oldUid]) {
+              const updatedRecords = { ...sess.records };
+              updatedRecords[newUid] = updatedRecords[oldUid];
+              delete updatedRecords[oldUid];
+              await updateDoc(doc(db, "classroomSessions", sess.id), { records: updatedRecords });
+            }
+          }
+
+          // 4b. Öğrenci sınıf içi özetini (studentSummaries) yeni UID'ye taşı
+          try {
+            const oldSumRef = doc(db, "studentSummaries", oldUid);
+            const oldSumSnap = await getDoc(oldSumRef);
+            if (oldSumSnap.exists()) {
+              await setDoc(doc(db, "studentSummaries", newUid), { ...oldSumSnap.data(), studentUid: newUid });
+              await deleteDoc(oldSumRef);
+            }
+          } catch {}
+
+          // 5. Eski kodun profilini sil (eski kodla girişi anında engeller)
+          await deleteDoc(doc(db, "students", oldUid));
+          try { await deleteDoc(doc(db, "users", oldUid)); } catch {}
+          okCount++;
+        } catch (err) {
+          console.error("Kod yenileme hatası:", stu.fullName, err);
+          errCount++;
+        }
+      }
+
+      await loadAllAdminData();
+      showToast(`${stuClassFilter}: ${okCount} kod yenilendi${errCount ? `, ${errCount} hata` : ""}. Artık 'A4 Kes–Dağıt Giriş Kartları'nı yazdırabilirsiniz.`, errCount ? "warn" : "ok");
+    } catch (err) {
+      showToast("İşlem hatası: " + err.message, "err");
+    } finally {
+      setLoading(false);
+    }
   });
 }
