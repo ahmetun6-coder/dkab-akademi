@@ -361,6 +361,63 @@ export function computeClassroomPerformance(classFilter = "ALL") {
   }).sort((a, b) => a.student.classId.localeCompare(b.student.classId) || a.student.fullName.localeCompare(b.student.fullName, "tr"));
 }
 
+export async function deleteAttemptsByIds(attemptIds) {
+  const uniqueIds = [...new Set((attemptIds || []).filter(Boolean))];
+  if (!uniqueIds.length) return false;
+  const targetAttempts = adminState.attempts.filter((a) => uniqueIds.includes(a.id));
+  if (!targetAttempts.length) return false;
+
+  setLoading(true, `${targetAttempts.length} sınav kaydı siliniyor...`);
+  try {
+    const affectedPairs = new Map();
+    for (const att of targetAttempts) {
+      await deleteDoc(doc(db, "testAttempts", att.id));
+      try { await deleteDoc(doc(db, "studentAnswers", att.id)); } catch {}
+      if (att.testId && att.studentUid) {
+        affectedPairs.set(`${att.testId}_${att.studentUid}`, {
+          testId: att.testId,
+          studentUid: att.studentUid,
+          classId: att.classId || ""
+        });
+      }
+    }
+
+    const removedSet = new Set(targetAttempts.map((a) => a.id));
+    adminState.attempts = adminState.attempts.filter((a) => !removedSet.has(a.id));
+    adminState.evaluatedAttempts = adminState.attempts
+      .map((a) => evaluateAttemptOfficial(a))
+      .sort((a, b) => b.tsMillis - a.tsMillis);
+
+    for (const [lockId, pair] of affectedPairs.entries()) {
+      const remaining = adminState.evaluatedAttempts.filter(
+        (e) => e.testId === pair.testId && e.studentUid === pair.studentUid
+      );
+      if (remaining.length === 0) {
+        try { await deleteDoc(doc(db, "completedTests", lockId)); } catch {}
+      } else {
+        try {
+          await setDoc(doc(db, "completedTests", lockId), {
+            testId: pair.testId,
+            studentUid: pair.studentUid,
+            classId: pair.classId,
+            latestAttemptId: remaining[0].id
+          }, { merge: true });
+        } catch {}
+      }
+    }
+
+    showToast(`${targetAttempts.length} sınav kaydı silindi.`);
+    renderActiveSection();
+    return true;
+  } catch (err) {
+    console.error(err);
+    showToast("Silme hatası: " + err.message, "err");
+    return false;
+  } finally {
+    setLoading(false);
+  }
+}
+
 export function openStudentDetailModal(studentUid) {
   const stu = adminState.students.find((s) => s.uid === studentUid);
   if (!stu) return;
@@ -388,12 +445,19 @@ export function openStudentDetailModal(studentUid) {
         ${stuEvals.length === 0 ? `<div class="text-xs text-slate-500">Kayıt yok.</div>` : stuEvals.map((ev) => `
           <div class="p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
             <div><div class="font-black text-slate-900">${escapeHtml(ev.testTitle)} (#${ev.attemptNumber})</div><div class="text-slate-500 font-semibold">${formatDateTr(ev.submittedAt)} • ${ev.correct}D / ${ev.wrong}Y / ${ev.blank}B</div></div>
-            <div class="flex items-center gap-2"><span class="px-2.5 py-1 rounded-lg border font-black ${pctColor(ev.percent)}">${ev.score} Puan</span><button type="button" data-open-attempt="${escapeHtml(ev.id)}" class="px-3 py-1.5 rounded-lg bg-teal-700 text-white font-bold">İncele</button></div>
+            <div class="flex items-center gap-1.5"><span class="px-2.5 py-1 rounded-lg border font-black ${pctColor(ev.percent)}">${ev.score} Puan</span><button type="button" data-open-attempt="${escapeHtml(ev.id)}" class="px-3 py-1.5 rounded-lg bg-teal-700 text-white font-bold">İncele</button><button type="button" data-del-attempt="${escapeHtml(ev.id)}" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold" title="Bu denemeyi sil">🗑️</button></div>
           </div>`).join("")}
       </div>
     </div>`;
   openModal(`Öğrenci Profili – ${stu.fullName}`, html);
   $("admin-modal-body").querySelectorAll("[data-open-attempt]").forEach((btn) => btn.addEventListener("click", () => openAttemptDetailModal(btn.dataset.openAttempt)));
+  $("admin-modal-body").querySelectorAll("[data-del-attempt]").forEach((btn) => btn.addEventListener("click", async () => {
+    const ev = adminState.evaluatedAttempts.find((x) => x.id === btn.dataset.delAttempt);
+    if (!ev) return;
+    if (!confirm(`${ev.studentName} – ${ev.testTitle} (#${ev.attemptNumber}) kaydını silmek istediğinize emin misiniz?`)) return;
+    const ok = await deleteAttemptsByIds([ev.id]);
+    if (ok) openStudentDetailModal(studentUid);
+  }));
 }
 
 export function openAttemptDetailModal(attemptId) {
@@ -403,6 +467,7 @@ export function openAttemptDetailModal(attemptId) {
     <div class="space-y-4">
       <div class="p-4 rounded-2xl geo-bg text-white flex flex-wrap items-center justify-between gap-3">
         <div><div class="text-xs font-bold text-teal-100">${escapeHtml(ev.classId)} • ${formatDateTr(ev.submittedAt)}</div><div class="text-lg font-black">${escapeHtml(ev.studentName)} – ${escapeHtml(ev.testTitle)}</div></div>
+        <button id="btn-modal-del-attempt" type="button" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs shadow">🗑️ Bu Kaydı Sil</button>
       </div>
       <div class="grid grid-cols-5 gap-2 text-center text-xs">
         <div class="p-2.5 rounded-xl bg-teal-50 border border-teal-200"><div class="text-xl font-black text-teal-800">${ev.score}</div>Puan</div>
@@ -416,6 +481,11 @@ export function openAttemptDetailModal(attemptId) {
       </div>
     </div>`;
   openModal(`Sınav Detayı – ${ev.studentName}`, html);
+  $("admin-modal-body").querySelector("#btn-modal-del-attempt")?.addEventListener("click", async () => {
+    if (!confirm(`${ev.studentName} – ${ev.testTitle} (#${ev.attemptNumber}) sınav kaydını kalıcı olarak silmek istiyor musunuz?`)) return;
+    const ok = await deleteAttemptsByIds([ev.id]);
+    if (ok) closeModal();
+  });
 }
 
 export async function loadAllAdminData() {

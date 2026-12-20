@@ -1,7 +1,7 @@
 import {
   adminState, CLASSES, BLOOM_ORDER, PLATFORM_TITLE,
   getLatestAttemptsForTest, aggregateEvaluations, computeClassroomPerformance,
-  openStudentDetailModal, openAttemptDetailModal, navigateTo, registerChart,
+  openStudentDetailModal, openAttemptDetailModal, deleteAttemptsByIds, navigateTo, registerChart,
   escapeHtml, formatDateTr, formatDuration, pctColor, barColor, triggerPrintHtml
 } from "./admin-core.js";
 
@@ -489,7 +489,7 @@ function renderClasses(root) {
 }
 
 // ============================================================================
-// 5. SINAV SONUÇLARI (Tüm Girişimler – Geçmiş Silinmez)
+// 5. SINAV SONUÇLARI (Tüm Girişimler + Seçerek Silme)
 // ============================================================================
 function renderResults(root) {
   const testId = adminState.ui.selectedTestId || "";
@@ -499,21 +499,29 @@ function renderResults(root) {
   root.innerHTML = `
     <div>
       <h2 class="text-2xl font-black text-slate-900">Sınav Sonuçları (Tüm Girişimler)</h2>
-      <p class="text-xs sm:text-sm text-slate-500 font-semibold">Öğrencilerin tüm denemeleri ayrı kayıt olarak saklanır ve resmi cevap anahtarıyla sunucu doğruluğunda hesaplanır.</p>
+      <p class="text-xs sm:text-sm text-slate-500 font-semibold">Öğrencilerin tüm denemeleri listelenir. İstenmeyen veya yarım bırakılmış kayıtları tek tek ya da seçerek silebilirsiniz.</p>
     </div>
     ${renderTestFilterBar(testId, true, cls)}
-    <section class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm">
+    <section class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm space-y-3">
       ${rows.length === 0 ? `<div class="p-8 text-center text-sm font-bold text-slate-500">Seçili filtrede sınav kaydı bulunmuyor.</div>` : `
+        <div class="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-slate-100">
+          <div class="text-xs font-extrabold text-slate-600">Toplam <span class="text-slate-900">${rows.length}</span> sınav kaydı</div>
+          <button id="btn-res-del-selected" type="button" disabled class="px-4 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 disabled:bg-slate-200 disabled:text-slate-400 text-white font-black text-xs transition shadow-xs">
+            🗑️ Seçilenleri Sil (<span id="res-sel-count">0</span>)
+          </button>
+        </div>
         <div class="overflow-x-auto">
           <table class="w-full text-xs sm:text-sm">
             <thead>
               <tr class="border-b-2 text-left text-slate-500">
-                <th class="py-2.5">Öğrenci</th><th class="py-2.5">Sınıf</th><th class="py-2.5">Test</th><th class="py-2.5">Deneme</th><th class="py-2.5">D / Y / B</th><th class="py-2.5">Puan</th><th class="py-2.5">Süre</th><th class="py-2.5">Tarih</th><th class="py-2.5 text-right">Detay</th>
+                <th class="py-2.5 pr-2 w-8"><input type="checkbox" id="res-select-all" title="Tümünü Seç" class="w-4 h-4 accent-rose-600 cursor-pointer" /></th>
+                <th class="py-2.5">Öğrenci</th><th class="py-2.5">Sınıf</th><th class="py-2.5">Test</th><th class="py-2.5">Deneme</th><th class="py-2.5">D / Y / B</th><th class="py-2.5">Puan</th><th class="py-2.5">Süre</th><th class="py-2.5">Tarih</th><th class="py-2.5 text-right">İşlem</th>
               </tr>
             </thead>
             <tbody class="divide-y divide-slate-100">
               ${rows.map((ev) => `
                 <tr class="hover:bg-slate-50">
+                  <td class="py-2.5 pr-2"><input type="checkbox" class="res-att-chk w-4 h-4 accent-rose-600 cursor-pointer" value="${escapeHtml(ev.id)}" /></td>
                   <td class="py-2.5 font-extrabold"><button type="button" data-open-stu="${escapeHtml(ev.studentUid)}" class="hover:text-teal-700 hover:underline">${escapeHtml(ev.studentName)}</button></td>
                   <td class="py-2.5 font-bold text-teal-800">${escapeHtml(ev.classId)}</td>
                   <td class="py-2.5 font-semibold text-slate-700">${escapeHtml(ev.testTitle)}</td>
@@ -522,7 +530,12 @@ function renderResults(root) {
                   <td class="py-2.5"><span class="px-2.5 py-0.5 rounded border font-black ${pctColor(ev.percent)}">${ev.score} (%${ev.percent})</span></td>
                   <td class="py-2.5 text-slate-500 font-semibold">${formatDuration(ev.durationSeconds)}</td>
                   <td class="py-2.5 text-slate-500 text-xs">${formatDateTr(ev.submittedAt)}</td>
-                  <td class="py-2.5 text-right"><button type="button" data-open-att="${escapeHtml(ev.id)}" class="px-3 py-1 rounded-lg bg-teal-700 text-white font-bold text-xs hover:bg-teal-800">İncele & Belge</button></td>
+                  <td class="py-2.5 text-right whitespace-nowrap">
+                    <div class="inline-flex items-center gap-1.5">
+                      <button type="button" data-open-att="${escapeHtml(ev.id)}" class="px-3 py-1 rounded-lg bg-teal-700 text-white font-bold text-xs hover:bg-teal-800">İncele</button>
+                      <button type="button" data-del-att="${escapeHtml(ev.id)}" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold text-xs" title="Bu sınav kaydını sil">🗑️ Sil</button>
+                    </div>
+                  </td>
                 </tr>`).join("")}
             </tbody>
           </table>
@@ -533,6 +546,42 @@ function renderResults(root) {
   bindFilterBar(root, "results");
   root.querySelectorAll("[data-open-stu]").forEach((b) => b.addEventListener("click", () => openStudentDetailModal(b.dataset.openStu)));
   root.querySelectorAll("[data-open-att]").forEach((b) => b.addEventListener("click", () => openAttemptDetailModal(b.dataset.openAtt)));
+
+  const selectAllEl = root.querySelector("#res-select-all");
+  const delSelBtn = root.querySelector("#btn-res-del-selected");
+  const selCountEl = root.querySelector("#res-sel-count");
+  const getChks = () => [...root.querySelectorAll(".res-att-chk")];
+
+  const syncSelectionUi = () => {
+    const chks = getChks();
+    const checked = chks.filter((c) => c.checked);
+    if (selCountEl) selCountEl.textContent = String(checked.length);
+    if (delSelBtn) delSelBtn.disabled = checked.length === 0;
+    if (selectAllEl) selectAllEl.checked = chks.length > 0 && checked.length === chks.length;
+  };
+
+  selectAllEl?.addEventListener("change", () => {
+    getChks().forEach((c) => { c.checked = selectAllEl.checked; });
+    syncSelectionUi();
+  });
+
+  getChks().forEach((c) => c.addEventListener("change", syncSelectionUi));
+
+  delSelBtn?.addEventListener("click", async () => {
+    const ids = getChks().filter((c) => c.checked).map((c) => c.value);
+    if (!ids.length) return;
+    if (!confirm(`Seçili ${ids.length} sınav kaydını kalıcı olarak silmek istediğinize emin misiniz?`)) return;
+    await deleteAttemptsByIds(ids);
+  });
+
+  root.querySelectorAll("[data-del-att]").forEach((b) => {
+    b.addEventListener("click", async () => {
+      const ev = rows.find((x) => x.id === b.dataset.delAtt);
+      if (!ev) return;
+      if (!confirm(`${ev.studentName} (${ev.classId}) – ${ev.testTitle} (#${ev.attemptNumber}) sınav kaydını silmek istediğinize emin misiniz?`)) return;
+      await deleteAttemptsByIds([ev.id]);
+    });
+  });
 }
 
 // ============================================================================
