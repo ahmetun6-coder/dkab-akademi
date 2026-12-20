@@ -18,16 +18,18 @@ let unsubPlayers = null;
 let hostTimerInterval = null;
 let hostNavCleanupBound = false;
 
-// Host Audio Manager (Suno AI audio/lobi.mp3, yarisma.mp3, final.mp3 + Web Audio SFX)
+// Host Audio Manager (Single persistent <audio> element, synchronous gesture playback + Web Audio SFX)
 let hostSoundEnabled = true;
-let hostVolume = 0.45;
+let hostVolume = 0.55;
 let hostBgAudio = null;
 let hostCurrentTrack = "";
 let hostDesiredTrack = "";
+let hostAudioState = "idle"; // "idle" | "playing" | "blocked" | "error" | "muted"
 let hostAudioCtx = null;
 let hostLastAudioPhase = "";
 let hostLastAudioQIdx = -99;
 let hostPendingPlayRetry = false;
+let hostBlockedToastShown = false;
 
 function getHostAudioCtx() {
   if (!hostAudioCtx) hostAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -37,6 +39,76 @@ function getHostAudioCtx() {
 
 function unlockHostAudio() {
   try { getHostAudioCtx(); } catch {}
+  try { ensureHostAudioEl(); } catch {}
+}
+
+function getHostTrackForPhase(d) {
+  if (!d) return "lobi";
+  if (d.phase === "lobby") return "lobi";
+  if (d.phase === "question" || d.phase === "reveal") {
+    const qIdx = d.currentQuestionIndex ?? 0;
+    const isFinal = qIdx >= Math.max(0, (d.totalQuestions || 0) - 3);
+    return isFinal ? "final" : "yarisma";
+  }
+  if (d.phase === "leaderboard") return hostDesiredTrack || "yarisma";
+  return "";
+}
+
+function getHostTrackLabel(trackName) {
+  if (trackName === "lobi") return "Lobi";
+  if (trackName === "yarisma") return "Yarışma";
+  if (trackName === "final") return "Final";
+  return "";
+}
+
+function getHostSoundButtonLabel() {
+  if (!hostSoundEnabled) return "🔇 Müzik: Kapalı";
+  if (hostAudioState === "blocked") return "▶ Müziği Başlat";
+  if (hostAudioState === "error") return "⚠ Ses Hatası (Tekrar)";
+  const lbl = getHostTrackLabel(hostDesiredTrack);
+  return lbl ? `🔊 Müzik: ${lbl}` : "🔊 Müzik: Açık";
+}
+
+function updateHostSoundPill() {
+  const btn = document.getElementById("btn-host-sound");
+  if (!btn) return;
+  btn.textContent = getHostSoundButtonLabel();
+  const wrap = btn.closest(".host-audio-pill");
+  if (!wrap) return;
+  wrap.classList.remove("bg-white/15", "border-white/20", "bg-amber-400", "border-amber-300", "bg-rose-500/80", "border-rose-300");
+  btn.classList.remove("text-white", "text-amber-950");
+  if (hostSoundEnabled && hostAudioState === "blocked") {
+    wrap.classList.add("bg-amber-400", "border-amber-300");
+    btn.classList.add("text-amber-950");
+  } else if (hostSoundEnabled && hostAudioState === "error") {
+    wrap.classList.add("bg-rose-500/80", "border-rose-300");
+    btn.classList.add("text-white");
+  } else {
+    wrap.classList.add("bg-white/15", "border-white/20");
+    btn.classList.add("text-white");
+  }
+}
+
+function ensureHostAudioEl() {
+  if (hostBgAudio) return hostBgAudio;
+  const el = new Audio();
+  el.preload = "auto";
+  el.loop = true;
+  el.addEventListener("playing", () => {
+    hostAudioState = "playing";
+    hostBlockedToastShown = false;
+    updateHostSoundPill();
+  });
+  el.addEventListener("error", () => {
+    if (!hostCurrentTrack) return;
+    const track = hostCurrentTrack;
+    hostAudioState = "error";
+    console.warn(`[DKAB Host Audio] yüklenemedi: audio/${track}.mp3`, el.error);
+    showToast(`Müzik dosyası yüklenemedi: audio/${track}.mp3`, "warn");
+    updateHostSoundPill();
+  });
+  hostBgAudio = el;
+  return el;
 }
 
 function getHostVolumeMultiplier(phase) {
@@ -45,25 +117,70 @@ function getHostVolumeMultiplier(phase) {
   return 1;
 }
 
+function setHostBgVolume(volMult = 1) {
+  if (!hostBgAudio) return;
+  hostBgAudio.volume = Math.max(0, Math.min(1, hostVolume * volMult));
+}
+
 function playHostBgMusic(trackName, volMult = 1) {
   hostDesiredTrack = trackName;
-  if (!hostSoundEnabled || !trackName) return;
-  const targetVol = Math.max(0, Math.min(1, hostVolume * volMult));
-  if (hostCurrentTrack === trackName && hostBgAudio) {
-    hostBgAudio.volume = targetVol;
-    if (hostBgAudio.paused) {
-      hostBgAudio.play().catch(() => scheduleHostAudioRetry());
-    }
+  if (!trackName) return;
+  if (!hostSoundEnabled) {
+    hostAudioState = "muted";
+    updateHostSoundPill();
     return;
   }
-  stopHostBgMusic(false);
-  hostCurrentTrack = trackName;
+
+  const el = ensureHostAudioEl();
+  const targetVol = Math.max(0, Math.min(1, hostVolume * volMult));
+  el.volume = targetVol;
+
+  const isSameLoaded = el.dataset.track === trackName && hostCurrentTrack === trackName;
+  if (isSameLoaded) {
+    if (!el.paused) {
+      hostAudioState = "playing";
+      updateHostSoundPill();
+      return;
+    }
+  } else {
+    el.dataset.track = trackName;
+    el.src = `audio/${trackName}.mp3`;
+    hostCurrentTrack = trackName;
+    try { el.currentTime = 0; } catch {}
+  }
+
   try {
-    hostBgAudio = new Audio(`audio/${trackName}.mp3`);
-    hostBgAudio.loop = true;
-    hostBgAudio.volume = targetVol;
-    hostBgAudio.play().catch(() => scheduleHostAudioRetry());
-  } catch {}
+    const playPromise = el.play();
+    if (playPromise && typeof playPromise.then === "function") {
+      playPromise.then(() => {
+        if (hostSoundEnabled && hostCurrentTrack === trackName) {
+          hostAudioState = "playing";
+          hostBlockedToastShown = false;
+          updateHostSoundPill();
+        }
+      }).catch((err) => {
+        if (err?.name === "AbortError") return;
+        console.warn(`[DKAB Host Audio] oynatma engellendi/hata (${trackName}):`, err?.name, err?.message);
+        if (err?.name === "NotAllowedError") {
+          hostAudioState = "blocked";
+          updateHostSoundPill();
+          if (!hostBlockedToastShown) {
+            hostBlockedToastShown = true;
+            showToast("Tarayıcı otomatik sesi engelledi; üstteki '▶ Müziği Başlat' butonuna basın.", "warn");
+          }
+          scheduleHostAudioRetry();
+        } else {
+          hostAudioState = "error";
+          updateHostSoundPill();
+        }
+      });
+    }
+  } catch (err) {
+    console.warn("[DKAB Host Audio] play exception:", err);
+    hostAudioState = "error";
+    updateHostSoundPill();
+  }
+  updateHostSoundPill();
 }
 
 function scheduleHostAudioRetry() {
@@ -72,7 +189,7 @@ function scheduleHostAudioRetry() {
   const retry = () => {
     hostPendingPlayRetry = false;
     if (hostSoundEnabled && hostDesiredTrack && hostBgAudio && hostBgAudio.paused) {
-      hostBgAudio.play().catch(() => {});
+      playHostBgMusic(hostDesiredTrack, getHostVolumeMultiplier(hostRoomData?.phase));
     }
   };
   document.addEventListener("pointerdown", retry, { once: true });
@@ -81,10 +198,15 @@ function scheduleHostAudioRetry() {
 function stopHostBgMusic(clearDesired = false) {
   if (hostBgAudio) {
     try { hostBgAudio.pause(); hostBgAudio.currentTime = 0; } catch {}
-    hostBgAudio = null;
   }
   hostCurrentTrack = "";
-  if (clearDesired) hostDesiredTrack = "";
+  if (clearDesired) {
+    hostDesiredTrack = "";
+    hostAudioState = hostSoundEnabled ? "idle" : "muted";
+  } else {
+    hostAudioState = hostSoundEnabled ? "idle" : "muted";
+  }
+  updateHostSoundPill();
 }
 
 function playHostSfx(type) {
@@ -153,6 +275,8 @@ function syncHostAudioForPhase(d) {
       hostLastAudioQIdx = qIdx;
       const isFinal = qIdx >= Math.max(0, (d.totalQuestions || 0) - 3);
       playHostBgMusic(isFinal ? "final" : "yarisma", 1);
+    } else {
+      setHostBgVolume(1);
     }
     return;
   }
@@ -172,7 +296,7 @@ function syncHostAudioForPhase(d) {
     if (hostLastAudioPhase !== "leaderboard") {
       hostLastAudioPhase = "leaderboard";
       playHostSfx("leaderboard");
-      if (hostDesiredTrack) playHostBgMusic(hostDesiredTrack, getHostVolumeMultiplier("leaderboard"));
+      playHostBgMusic(hostDesiredTrack || getHostTrackForPhase(d), getHostVolumeMultiplier("leaderboard"));
     }
     return;
   }
@@ -215,13 +339,15 @@ function formatTrTime(ms) {
   } catch { return ""; }
 }
 
-function stopHostListeners() {
+function stopHostListeners(keepAudio = false) {
   if (unsubRoom) { try { unsubRoom(); } catch {} unsubRoom = null; }
   if (unsubPlayers) { try { unsubPlayers(); } catch {} unsubPlayers = null; }
   if (hostTimerInterval) { clearInterval(hostTimerInterval); hostTimerInterval = null; }
-  stopHostBgMusic(true);
-  hostLastAudioPhase = "";
-  hostLastAudioQIdx = -99;
+  if (!keepAudio) {
+    stopHostBgMusic(true);
+    hostLastAudioPhase = "";
+    hostLastAudioQIdx = -99;
+  }
 }
 
 async function fetchLiveQuizzes() {
@@ -570,6 +696,9 @@ async function startLiveRoom(quizId, root) {
   if (!quiz || !quiz.questions?.length) { showToast("Bu yarışmada soru yok.", "warn"); return; }
   unlockHostAudio();
   bindAdminNavAudioCleanup();
+  hostLastAudioPhase = "lobby";
+  hostLastAudioQIdx = -1;
+  playHostBgMusic("lobi", 1);
 
   const roomCode = String(Math.floor(100000 + Math.random() * 900000));
   setLoading(true, "Canlı yarışma odası açılıyor...");
@@ -590,16 +719,19 @@ async function startLiveRoom(quizId, root) {
     });
     hostRoomCode = roomCode;
     activeTab = "host";
-    attachHostListeners(roomCode, root);
+    attachHostListeners(roomCode, root, true);
   } catch (err) {
+    stopHostBgMusic(true);
+    hostLastAudioPhase = "";
+    hostLastAudioQIdx = -99;
     showToast("Oda açılamadı: " + err.message, "err");
   } finally {
     setLoading(false);
   }
 }
 
-function attachHostListeners(roomCode, root) {
-  stopHostListeners();
+function attachHostListeners(roomCode, root, preserveAudio = false) {
+  stopHostListeners(preserveAudio);
   unsubRoom = onSnapshot(doc(db, "liveRooms", roomCode), (snap) => {
     if (!snap.exists()) return;
     hostRoomData = snap.data();
@@ -680,9 +812,16 @@ async function pushNextQuestion() {
   unlockHostAudio();
   const nextIdx = (hostRoomData.currentQuestionIndex ?? -1) + 1;
   if (nextIdx >= hostRoomData.totalQuestions) {
+    hostLastAudioPhase = "podium";
+    stopHostBgMusic(true);
+    playHostSfx("podium");
     await updateDoc(doc(db, "liveRooms", hostRoomCode), { phase: "podium" });
     return;
   }
+  const isFinal = nextIdx >= Math.max(0, (hostRoomData.totalQuestions || 0) - 3);
+  hostLastAudioPhase = "question";
+  hostLastAudioQIdx = nextIdx;
+  playHostBgMusic(isFinal ? "final" : "yarisma", 1);
   await updateDoc(doc(db, "liveRooms", hostRoomCode), {
     phase: "question",
     currentQuestionIndex: nextIdx,
@@ -722,8 +861,8 @@ function renderHostControlView(root) {
           </div>
         </div>
         <div class="flex flex-wrap items-center gap-2.5">
-          <div class="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/15 border border-white/20">
-            <button id="btn-host-sound" type="button" class="text-xs font-black text-white whitespace-nowrap">${hostSoundEnabled ? "🔊 Müzik: Açık" : "🔇 Müzik: Kapalı"}</button>
+          <div class="host-audio-pill flex items-center gap-2 px-3 py-2 rounded-xl border transition ${hostSoundEnabled && hostAudioState === "blocked" ? "bg-amber-400 border-amber-300" : hostSoundEnabled && hostAudioState === "error" ? "bg-rose-500/80 border-rose-300" : "bg-white/15 border-white/20"}">
+            <button id="btn-host-sound" type="button" class="text-xs font-black whitespace-nowrap ${hostSoundEnabled && hostAudioState === "blocked" ? "text-amber-950" : "text-white"}">${getHostSoundButtonLabel()}</button>
             <input id="inp-host-vol" type="range" min="0" max="100" value="${Math.round(hostVolume * 100)}" title="Ses Seviyesi" class="w-16 accent-amber-400 cursor-pointer" />
           </div>
           <div class="px-4 py-2 rounded-2xl bg-white/15 text-center">
@@ -829,25 +968,32 @@ function renderHostControlView(root) {
     showToast(`Oda kodu kopyalandı: ${d.roomCode}`);
   });
   root.querySelector("#btn-host-sound")?.addEventListener("click", () => {
+    const needsRetry = hostSoundEnabled && (
+      hostAudioState === "blocked" ||
+      hostAudioState === "error" ||
+      (hostDesiredTrack && hostBgAudio && hostBgAudio.paused)
+    );
+    if (needsRetry) {
+      unlockHostAudio();
+      const targetTrack = hostDesiredTrack || getHostTrackForPhase(hostRoomData);
+      if (targetTrack) playHostBgMusic(targetTrack, getHostVolumeMultiplier(hostRoomData?.phase));
+      return;
+    }
+
     hostSoundEnabled = !hostSoundEnabled;
-    const btn = root.querySelector("#btn-host-sound");
-    if (btn) btn.textContent = hostSoundEnabled ? "🔊 Müzik: Açık" : "🔇 Müzik: Kapalı";
     if (!hostSoundEnabled) {
       stopHostBgMusic(false);
+      updateHostSoundPill();
     } else {
       unlockHostAudio();
-      if (hostDesiredTrack) {
-        playHostBgMusic(hostDesiredTrack, getHostVolumeMultiplier(hostRoomData?.phase));
-      } else if (hostRoomData?.phase === "lobby") {
-        playHostBgMusic("lobi", 1);
-      }
+      const targetTrack = hostDesiredTrack || getHostTrackForPhase(hostRoomData);
+      if (targetTrack) playHostBgMusic(targetTrack, getHostVolumeMultiplier(hostRoomData?.phase));
+      else updateHostSoundPill();
     }
   });
   root.querySelector("#inp-host-vol")?.addEventListener("input", (e) => {
     hostVolume = Math.max(0, Math.min(1, Number(e.target.value) / 100));
-    if (hostBgAudio) {
-      hostBgAudio.volume = Math.max(0, Math.min(1, hostVolume * getHostVolumeMultiplier(hostRoomData?.phase)));
-    }
+    setHostBgVolume(getHostVolumeMultiplier(hostRoomData?.phase));
   });
   root.querySelector("#btn-close-room")?.addEventListener("click", async () => {
     if (!confirm("Canlı odayı kapatmak istiyor musunuz?")) return;
