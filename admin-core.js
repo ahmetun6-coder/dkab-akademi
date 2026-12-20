@@ -10,6 +10,8 @@ import { renderAnalyticsSection } from "./mod-analytics.js";
 import { renderClassroomModule } from "./mod-classroom.js";
 import { renderReportsModule } from "./mod-reports.js";
 import { renderWeeklyBriefModule } from "./mod-weekly-brief.js";
+import { renderLiveQuizModule } from "./mod-live-quiz.js";
+import { renderStudyPacksModule } from "./mod-study-packs.js";
 
 export const FIREBASE_CONFIG = window.DKAB_FIREBASE_CONFIG || { apiKey: "BURAYA_API_KEY", projectId: "BURAYA_PROJECT_ID" };
 export const CLASSES = Array.isArray(window.DKAB_CLASSES) && window.DKAB_CLASSES.length ? window.DKAB_CLASSES : ["5/A", "5/B", "5/C", "5/D"];
@@ -460,7 +462,7 @@ const SECTION_TITLES = {
   overview: "1. Genel Bakış", classes: "2. Sınıflarım", students: "3. Öğrenciler & Giriş Kodları",
   tests: "4. Test Yönetimi", results: "5. Sınav Sonuçları", outcomes: "6. Öğrenme Alanı Analizi",
   process: "7. Süreç Bileşeni Analizi", bloom: "8. Bilişsel Beceri (Bloom)", compare: "9. Sınıflar Arası Karşılaştırma",
-  classroom: "10. Sınıf İçi Takip", reports: "11. Raporlar (CSV & PDF)", weekly: "12. Haftalık Konu & Öğrenci"
+  classroom: "10. Sınıf İçi Takip", reports: "11. Raporlar (CSV & PDF)", weekly: "12. Haftalık Konu & Öğrenci", livequiz: "13. Canlı Yarışma Odası", studypacks: "14. Destek & Zenginleştirme"
 };
 
 export function navigateTo(section) {
@@ -607,6 +609,8 @@ export function renderActiveSection() {
   else if (sec === "classroom") renderClassroomModule(root);
   else if (sec === "reports") renderReportsModule(root);
   else if (sec === "weekly") renderWeeklyBriefModule(root);
+  else if (sec === "livequiz") renderLiveQuizModule(root);
+  else if (sec === "studypacks") renderStudyPacksModule(root);
   else {
     renderAnalyticsSection(root, sec);
     if (sec === "classes") mountClassManagerCard(root);

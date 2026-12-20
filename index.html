@@ -135,6 +135,18 @@
       </div>
     </section>
 
+    <!-- LIVE QUIZ BANNER -->
+    <a href="live-quiz.html" class="block bg-gradient-to-r from-indigo-600 via-purple-600 to-teal-600 rounded-3xl p-4 sm:p-5 text-white shadow-lg hover:scale-[1.01] transition flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center text-2xl shrink-0">🏆</div>
+        <div>
+          <div class="font-black text-base sm:text-lg">Canlı Yarışma Odası & Bireysel Arena</div>
+          <div class="text-xs text-indigo-100 font-semibold">Oda koduyla canlı yarışmaya katıl, jokerlerini kullan ve parkurda zirveye çık!</div>
+        </div>
+      </div>
+      <span class="px-4 py-2 rounded-xl bg-amber-400 text-amber-950 font-black text-xs sm:text-sm shadow">Yarışmaya Gir →</span>
+    </a>
+
     <!-- DASHBOARD TABS -->
     <div class="flex gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs">
       <button type="button" id="tab-btn-tests" class="flex-1 py-2.5 rounded-xl bg-teal-700 text-white font-extrabold text-xs sm:text-sm transition">📚 Haftalık Konu & Testlerim</button>
@@ -143,6 +155,7 @@
 
     <!-- TAB 1: WEEKLY BRIEF + TESTS -->
     <div id="dash-tab-tests" class="space-y-6">
+      <section id="study-packs-container" class="hidden space-y-3"></section>
       <section id="weekly-brief-container" class="hidden"></section>
 
       <section class="space-y-3">
@@ -307,7 +320,7 @@
     if (isFirebaseConfigured) { app = initializeApp(FIREBASE_CONFIG); auth = getAuth(app); db = getFirestore(app); }
 
     const state = {
-      student: null, assignedTests: [], pastAttempts: [], weeklyBriefs: [], studentSummary: null,
+      student: null, assignedTests: [], pastAttempts: [], weeklyBriefs: [], studentSummary: null, studyPacks: [], packProgress: {},
       activeTest: null, activeQuestions: [], currentIndex: 0, answers: {}, examStartedAt: null,
       timerInterval: null, elapsedSeconds: 0, currentResult: null, reviewFilter: "all"
     };
@@ -401,18 +414,142 @@
     async function loadStudentDashboardData() {
       setLoading(true, "Verilerin yükleniyor...");
       try {
-        const [testSnaps, attSnaps, wbSnaps, sumSnap] = await Promise.all([
+        const [testSnaps, attSnaps, wbSnaps, sumSnap, spSnaps, spProgSnaps] = await Promise.all([
           getDocs(query(collection(db, "tests"), where("active", "==", true), where("assignedClasses", "array-contains", state.student.classId))),
           getDocs(query(collection(db, "testAttempts"), where("studentUid", "==", state.student.uid))),
           getDocs(query(collection(db, "weeklyBriefs"), where("published", "==", true), where("classes", "array-contains", state.student.classId))).catch(() => ({ docs: [] })),
-          getDoc(doc(db, "studentSummaries", state.student.uid)).catch(() => ({ exists: () => false }))
+          getDoc(doc(db, "studentSummaries", state.student.uid)).catch(() => ({ exists: () => false })),
+          getDocs(query(collection(db, "studyPacks"), where("published", "==", true), where("targetStudentUids", "array-contains", state.student.uid))).catch(() => ({ docs: [] })),
+          getDocs(query(collection(db, "studyPackProgress"), where("studentUid", "==", state.student.uid))).catch(() => ({ docs: [] }))
         ]);
         state.assignedTests = testSnaps.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.weekNumber || 0) - (a.weekNumber || 0));
         state.pastAttempts = attSnaps.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.submittedAt?.toMillis?.() || 0) - (a.submittedAt?.toMillis?.() || 0));
         state.weeklyBriefs = wbSnaps.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.weekNumber || 0) - (a.weekNumber || 0));
         state.studentSummary = sumSnap.exists() ? sumSnap.data() : null;
+        state.studyPacks = spSnaps.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+        state.packProgress = {};
+        spProgSnaps.docs.forEach((d) => { const x = d.data(); state.packProgress[x.packId] = x.completedStepIds || []; });
         renderDashboard();
       } catch (err) { alert("Veriler alınamadı: " + err.message); } finally { setLoading(false); }
+    }
+
+    async function markPackStepDone(packId, stepId) {
+      if (!state.student) return;
+      const cur = new Set(state.packProgress[packId] || []);
+      cur.add(stepId);
+      const nextArr = [...cur];
+      state.packProgress[packId] = nextArr;
+      renderStudyPacksSection();
+      try {
+        await setDoc(doc(db, "studyPackProgress", `${packId}_${state.student.uid}`), {
+          packId,
+          studentUid: state.student.uid,
+          classId: state.student.classId,
+          completedStepIds: nextArr,
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+      } catch (err) { console.error(err); }
+    }
+
+    function renderStudyPacksSection() {
+      const box = $("study-packs-container");
+      if (!state.studyPacks.length) { box.classList.add("hidden"); return; }
+      box.classList.remove("hidden");
+      (state.studyPacks || []).forEach((p) => {
+        const done = (state.packProgress[p.id] || []).length;
+        const tot = (p.steps || []).length;
+        if (tot > 0 && done < tot) {
+          items.push({
+            id: `sp_${p.id}`,
+            icon: p.type === "enrichment" ? "🚀" : "🛠️",
+            title: p.type === "enrichment" ? "Sana Özel Zenginleştirme Paketi!" : "Sana Özel Destekleme Paketi!",
+            body: `${p.title} (${done}/${tot} tamamlandı)`,
+            meta: "Özel Çalışma Paketi",
+            action: () => {
+              $("notif-dropdown").classList.add("hidden");
+              $("tab-btn-tests").click();
+              showView("view-dashboard");
+              $("study-packs-container")?.scrollIntoView({ behavior: "smooth" });
+            }
+          });
+        }
+      });
+
+      const solvedTestIds = new Set(state.pastAttempts.map((a) => a.testId));
+
+      box.innerHTML = `
+        <div class="flex items-center justify-between">
+          <h3 class="text-lg sm:text-xl font-black text-slate-900">🎯 Sana Özel Çalışma Paketleri</h3>
+          <span class="text-xs font-bold text-teal-700">Öğretmeninin senin için hazırladığı görevler</span>
+        </div>
+        <div class="space-y-4">
+          ${state.studyPacks.map((p) => {
+            const isEnrich = p.type === "enrichment";
+            const steps = p.steps || [];
+            const doneSet = new Set(state.packProgress[p.id] || []);
+            steps.forEach((st) => { if (st.kind === "test" && solvedTestIds.has(st.testId)) doneSet.add(st.id); });
+            const doneCount = steps.filter((st) => doneSet.has(st.id)).length;
+            const pct = steps.length ? Math.round((doneCount / steps.length) * 100) : 0;
+
+            return `
+              <div class="bg-white rounded-3xl p-5 border-2 ${isEnrich ? "border-indigo-200" : "border-amber-200"} shadow-sm space-y-3">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <span class="px-2.5 py-1 rounded-full text-xs font-black ${isEnrich ? "bg-indigo-100 text-indigo-800" : "bg-amber-100 text-amber-900"}">
+                      ${isEnrich ? "🚀 Zenginleştirme Paketi" : "🛠️ Destekleme Paketi"}
+                    </span>
+                    <h4 class="text-base sm:text-lg font-black text-slate-900 mt-1">${escapeHtml(p.title)}</h4>
+                    ${p.description ? `<p class="text-xs text-slate-500 font-semibold">${escapeHtml(p.description)}</p>` : ""}
+                  </div>
+                  <div class="text-right">
+                    <div class="text-xs font-black ${pct === 100 ? "text-emerald-700" : "text-teal-700"}">${doneCount}/${steps.length} Tamamlandı</div>
+                    <div class="w-28 h-2 bg-slate-100 rounded-full overflow-hidden mt-1">
+                      <div class="h-full ${pct === 100 ? "bg-emerald-500" : "bg-teal-600"} transition-all" style="width:${pct}%"></div>
+                    </div>
+                  </div>
+                </div>
+                <div class="space-y-2">
+                  ${steps.map((st, idx) => {
+                    const isDone = doneSet.has(st.id);
+                    if (st.kind === "summary") {
+                      return `
+                        <details class="rounded-2xl border ${isDone ? "border-emerald-200 bg-emerald-50/40" : "border-slate-200 bg-slate-50/60"} overflow-hidden">
+                          <summary class="cursor-pointer px-4 py-3 text-xs sm:text-sm font-black flex items-center justify-between gap-2 list-none">
+                            <span>${isDone ? "✅" : `${idx + 1}.`} 📖 ${escapeHtml(st.title)}</span>
+                            <span class="text-teal-700 text-xs">Oku ▼</span>
+                          </summary>
+                          <div class="px-4 pb-4 pt-2 border-t border-slate-200/70 bg-white space-y-3 text-xs sm:text-sm text-slate-700 font-semibold whitespace-pre-line">
+                            <div>${escapeHtml(st.content)}</div>
+                            ${!isDone ? `<button type="button" data-sp-done="${escapeHtml(p.id)}" data-st-id="${escapeHtml(st.id)}" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs">✓ Okudum, Tamamlandı İşaretle</button>` : `<span class="inline-block text-emerald-700 font-black text-xs">✓ Tamamlandı</span>`}
+                          </div>
+                        </details>`;
+                    }
+                    if (st.kind === "link") {
+                      return `
+                        <div class="px-4 py-3 rounded-2xl border ${isDone ? "border-emerald-200 bg-emerald-50/40" : "border-slate-200 bg-slate-50/60"} flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+                          <span class="font-black text-slate-900">${isDone ? "✅" : `${idx + 1}.`} 🎮 ${escapeHtml(st.title)}</span>
+                          <a href="${escapeHtml(st.url)}" target="_blank" rel="noopener" data-sp-done="${escapeHtml(p.id)}" data-st-id="${escapeHtml(st.id)}" class="px-3.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-black text-xs">Etkinliği Aç →</a>
+                        </div>`;
+                    }
+                    return `
+                      <div class="px-4 py-3 rounded-2xl border ${isDone ? "border-emerald-200 bg-emerald-50/40" : "border-slate-200 bg-slate-50/60"} flex flex-wrap items-center justify-between gap-2 text-xs sm:text-sm">
+                        <span class="font-black text-slate-900">${isDone ? "✅" : `${idx + 1}.`} 📝 ${escapeHtml(st.title)}</span>
+                        <button type="button" data-sp-test="${escapeHtml(st.testId)}" data-sp-done="${escapeHtml(p.id)}" data-st-id="${escapeHtml(st.id)}" class="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs">${isDone ? "Tekrar Çöz →" : "Testi Çöz →"}</button>
+                      </div>`;
+                  }).join("")}
+                </div>
+              </div>`;
+          }).join("")}
+        </div>`;
+
+      box.querySelectorAll("[data-sp-done]").forEach((el) => {
+        el.addEventListener("click", () => {
+          const pid = el.dataset.spDone;
+          const sid = el.dataset.stId;
+          markPackStepDone(pid, sid);
+          if (el.dataset.spTest) startExam(el.dataset.spTest);
+        });
+      });
     }
 
     function renderWeeklyBriefCard() {
@@ -530,6 +667,26 @@
     function buildStudentNotifications() {
       const items = [];
       if (!state.student) return items;
+
+      (state.studyPacks || []).forEach((p) => {
+        const done = (state.packProgress[p.id] || []).length;
+        const tot = (p.steps || []).length;
+        if (tot > 0 && done < tot) {
+          items.push({
+            id: `sp_${p.id}`,
+            icon: p.type === "enrichment" ? "🚀" : "🛠️",
+            title: p.type === "enrichment" ? "Sana Özel Zenginleştirme Paketi!" : "Sana Özel Destekleme Paketi!",
+            body: `${p.title} (${done}/${tot} tamamlandı)`,
+            meta: "Özel Çalışma Paketi",
+            action: () => {
+              $("notif-dropdown").classList.add("hidden");
+              $("tab-btn-tests").click();
+              showView("view-dashboard");
+              $("study-packs-container")?.scrollIntoView({ behavior: "smooth" });
+            }
+          });
+        }
+      });
 
       const solvedTestIds = new Set(state.pastAttempts.map((a) => a.testId));
       state.assignedTests.forEach((t) => {
@@ -676,6 +833,7 @@
       $("dash-class-badge").textContent = `${state.student.classId} SINIFI`;
       $("dash-stat-assigned").textContent = state.assignedTests.length;
       $("dash-stat-attempts").textContent = state.pastAttempts.length;
+      renderStudyPacksSection();
       renderWeeklyBriefCard();
       renderTrackingTab();
       renderNotifications();
