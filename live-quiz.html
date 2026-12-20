@@ -568,21 +568,41 @@
 
       $("solo-next-wrap").classList.toggle("hidden", !(mode === "solo" && isReveal));
 
-      // Timer
+      // Timer (clock-drift protected, TR UTC+3 aligned)
       if (timerInt) { clearInterval(timerInt); timerInt = null; }
       if (!isReveal) {
-        timerInt = setInterval(() => {
-          const left = Math.max(0, timeLimit - Math.floor((Date.now() - startedAt) / 1000));
+        const nowMs = Date.now();
+        const rawStart = Number(startedAt || 0);
+        const safeStart = (rawStart > 0 && rawStart <= nowMs + 5000 && (nowMs - rawStart) < (timeLimit * 1000 + 60000))
+          ? rawStart
+          : nowMs;
+        let lastTickSec = -1;
+        const updateStudentTimer = () => {
+          const left = Math.max(0, timeLimit - Math.max(0, Math.floor((Date.now() - safeStart) / 1000)));
           $("q-timer").textContent = String(left);
-          if (left > 0 && left <= 5) playSfx("tick");
-          if (left <= 0) {
-            clearInterval(timerInt); timerInt = null;
-            if (mode === "solo") {
-              playSfx("reveal");
-              renderQuestionUI(q, qIdx, total, timeLimit, startedAt, true);
-            }
+          if (left > 0 && left <= 5 && left !== lastTickSec) {
+            lastTickSec = left;
+            playSfx("tick");
           }
-        }, 300);
+          return left;
+        };
+        if (updateStudentTimer() <= 0) {
+          if (mode === "solo") {
+            playSfx("reveal");
+            renderQuestionUI(q, qIdx, total, timeLimit, startedAt, true);
+          }
+        } else {
+          timerInt = setInterval(() => {
+            const left = updateStudentTimer();
+            if (left <= 0) {
+              clearInterval(timerInt); timerInt = null;
+              if (mode === "solo") {
+                playSfx("reveal");
+                renderQuestionUI(q, qIdx, total, timeLimit, startedAt, true);
+              }
+            }
+          }, 300);
+        }
       } else {
         $("q-timer").textContent = "0";
       }

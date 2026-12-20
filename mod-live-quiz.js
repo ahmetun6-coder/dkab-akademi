@@ -17,6 +17,22 @@ let unsubRoom = null;
 let unsubPlayers = null;
 let hostTimerInterval = null;
 
+
+const TR_OFFSET_MS = 3 * 60 * 60 * 1000;
+function trNowMs() {
+  return Date.now();
+}
+function formatTrTime(ms) {
+  try {
+    return new Date(ms).toLocaleTimeString("tr-TR", {
+      timeZone: "Europe/Istanbul",
+      hour: "2-digit",
+      minute: "2-digit",
+      second: "2-digit"
+    });
+  } catch { return ""; }
+}
+
 function stopHostListeners() {
   if (unsubRoom) { try { unsubRoom(); } catch {} unsubRoom = null; }
   if (unsubPlayers) { try { unsubPlayers(); } catch {} unsubPlayers = null; }
@@ -382,7 +398,8 @@ async function startLiveRoom(quizId, root) {
       currentQuestionIndex: -1,
       questionStartedAt: 0,
       createdAt: serverTimestamp(),
-      active: true
+      active: true,
+      timeZone: "Europe/Istanbul"
     });
     hostRoomCode = roomCode;
     activeTab = "host";
@@ -408,10 +425,10 @@ function attachHostListeners(roomCode, root) {
       .sort((a, b) => (b.score || 0) - (a.score || 0));
     renderHostControlView(root);
 
-    // Erken kapanış kontrolü: Herkes cevapladıysa soruyu anında kapatıp doğru cevabı göster
+    // Erken kapanış kontrolü: Herkes cevapladıysa soruyu kapatıp doğru cevabı göster
     if (hostRoomData && hostRoomData.phase === "question" && hostPlayers.length > 0) {
       const qIdx = hostRoomData.currentQuestionIndex;
-      const answeredCount = hostPlayers.filter((p) => p.answers && p.answers[String(qIdx)]).length;
+      const answeredCount = hostPlayers.filter((p) => p.answers && Object.prototype.hasOwnProperty.call(p.answers, String(qIdx))).length;
       if (answeredCount >= hostPlayers.length) {
         revealCurrentQuestion();
       }
@@ -424,13 +441,27 @@ function manageHostQuestionTimer() {
   if (!hostRoomData || hostRoomData.phase !== "question") return;
 
   const limit = Number(hostRoomData.timePerQuestion || 20);
-  const started = Number(hostRoomData.questionStartedAt || Date.now());
+  const rawStarted = Number(hostRoomData.questionStartedAt || 0);
+  const now = trNowMs();
+  const started = rawStarted > 0 && rawStarted <= now + 5000 ? rawStarted : now;
 
-  hostTimerInterval = setInterval(() => {
-    const elapsed = Math.floor((Date.now() - started) / 1000);
+  const updateTimerEl = () => {
+    const elapsed = Math.max(0, Math.floor((trNowMs() - started) / 1000));
     const left = Math.max(0, limit - elapsed);
     const el = document.getElementById("host-timer-val");
     if (el) el.textContent = String(left);
+    const clk = document.getElementById("host-tr-clock");
+    if (clk) clk.textContent = `TR ${formatTrTime(trNowMs())}`;
+    return left;
+  };
+
+  if (updateTimerEl() <= 0) {
+    revealCurrentQuestion();
+    return;
+  }
+
+  hostTimerInterval = setInterval(() => {
+    const left = updateTimerEl();
     if (left <= 0) {
       clearInterval(hostTimerInterval);
       hostTimerInterval = null;
@@ -461,7 +492,7 @@ async function pushNextQuestion() {
   await updateDoc(doc(db, "liveRooms", hostRoomCode), {
     phase: "question",
     currentQuestionIndex: nextIdx,
-    questionStartedAt: Date.now()
+    questionStartedAt: trNowMs()
   });
 }
 
@@ -471,7 +502,12 @@ function renderHostControlView(root) {
   const qIdx = d.currentQuestionIndex;
   const curQ = qIdx >= 0 ? d.questions[qIdx] : null;
   const isFinalRound = qIdx >= Math.max(0, d.totalQuestions - 3);
-  const answeredCount = qIdx >= 0 ? hostPlayers.filter((p) => p.answers && p.answers[String(qIdx)]).length : 0;
+  const answeredCount = qIdx >= 0 ? hostPlayers.filter((p) => p.answers && Object.prototype.hasOwnProperty.call(p.answers, String(qIdx))).length : 0;
+  const qLimit = Number(d.timePerQuestion || 20);
+  const qNow = trNowMs();
+  const qRawStart = Number(d.questionStartedAt || 0);
+  const qSafeStart = qRawStart > 0 && qRawStart <= qNow + 5000 ? qRawStart : qNow;
+  const remainingSec = d.phase === "question" ? Math.max(0, qLimit - Math.max(0, Math.floor((qNow - qSafeStart) / 1000))) : 0;
 
   const dist = { A: 0, B: 0, C: 0, D: 0 };
   if (qIdx >= 0) {
@@ -485,7 +521,7 @@ function renderHostControlView(root) {
     <div class="space-y-5">
       <section class="geo-bg rounded-3xl p-5 sm:p-6 text-white shadow-lg flex flex-wrap items-center justify-between gap-4">
         <div>
-          <div class="text-xs font-extrabold text-teal-100 uppercase tracking-wider">CANLI YARIŞMA ODASI • ${escapeHtml(d.title)}</div>
+          <div class="text-xs font-extrabold text-teal-100 uppercase tracking-wider">CANLI YARIŞMA ODASI • ${escapeHtml(d.title)} • <span id="host-tr-clock">TR ${formatTrTime(trNowMs())}</span></div>
           <div class="flex items-center gap-3 mt-1">
             <span class="text-3xl sm:text-4xl font-black tracking-widest bg-white/15 px-4 py-1.5 rounded-2xl border border-white/25">${escapeHtml(d.roomCode)}</span>
             <button id="btn-copy-room" type="button" class="px-3 py-2 rounded-xl bg-amber-400 text-amber-950 font-black text-xs">📋 Kodu Kopyala</button>
@@ -529,10 +565,11 @@ function renderHostControlView(root) {
             </div>
             <div class="flex items-center gap-2">
               ${d.phase === "question" ? `
-                <span class="px-3.5 py-1.5 rounded-xl bg-rose-50 text-rose-700 font-black text-lg">⏱ <span id="host-timer-val">${d.timePerQuestion}</span>s</span>
-                <button id="btn-host-reveal" type="button" class="px-4 py-2 rounded-xl bg-amber-500 text-white font-black text-xs">Soruyu Kapat & Cevabı Göster</button>
+                <span class="px-3.5 py-1.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 font-black text-lg">⏱ <span id="host-timer-val">${remainingSec}</span>s</span>
+                <button id="btn-host-reveal" type="button" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-xs shadow">Soruyu Kapat & Cevabı Göster</button>
               ` : `
-                <button id="btn-host-leaderboard" type="button" class="px-5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs shadow">📊 Sıralamayı & Parkuru Göster →</button>
+                <button id="btn-host-leaderboard" type="button" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs shadow">📊 Sıralamayı & Parkuru Göster →</button>
+                <button id="btn-host-next-from-reveal" type="button" class="px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-black text-xs shadow">${qIdx + 1 >= d.totalQuestions ? "🏆 Podyum →" : "Sonraki Soru →"}</button>
               `}
             </div>
           </div>
@@ -548,6 +585,15 @@ function renderHostControlView(root) {
                 </div>`;
             }).join("")}
           </div>
+        </section>
+        <section class="bg-white rounded-3xl p-4 border border-slate-200 shadow-xs flex flex-wrap items-center gap-2">
+          <span class="text-xs font-black text-slate-500 mr-1">Oyuncu Durumu:</span>
+          ${hostPlayers.length === 0
+            ? `<span class="text-xs font-bold text-slate-400">Odada oyuncu yok</span>`
+            : hostPlayers.map((p) => {
+                const done = Boolean(p.answers && Object.prototype.hasOwnProperty.call(p.answers, String(qIdx)));
+                return `<span class="px-2.5 py-1 rounded-xl text-xs font-extrabold border ${done ? "bg-emerald-50 border-emerald-200 text-emerald-800" : "bg-amber-50 border-amber-200 text-amber-800"}">${escapeHtml(p.avatar || "🌟")} ${escapeHtml(p.name)} ${done ? "✓" : "⏳"}</span>`;
+              }).join("")}
         </section>` : ""}
 
       ${d.phase === "leaderboard" || d.phase === "podium" ? `
@@ -595,5 +641,6 @@ function renderHostControlView(root) {
   root.querySelector("#btn-host-start")?.addEventListener("click", pushNextQuestion);
   root.querySelector("#btn-host-reveal")?.addEventListener("click", revealCurrentQuestion);
   root.querySelector("#btn-host-leaderboard")?.addEventListener("click", showLeaderboardPhase);
+  root.querySelector("#btn-host-next-from-reveal")?.addEventListener("click", pushNextQuestion);
   root.querySelector("#btn-host-next")?.addEventListener("click", pushNextQuestion);
 }

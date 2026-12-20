@@ -94,9 +94,11 @@
               class="w-full px-4 py-3 rounded-xl border-2 border-slate-200 focus:border-teal-600 focus:outline-none text-base font-bold text-slate-800" />
           </div>
           <div>
-            <label class="block text-sm font-extrabold text-slate-700 mb-1.5">Sınıf Seçimi</label>
-            <div class="grid grid-cols-4 gap-2" id="class-selector"></div>
-            <input type="hidden" id="inp-class" required />
+            <label for="inp-class" class="block text-sm font-extrabold text-slate-700 mb-1.5">Sınıf Seçimi</label>
+            <select id="inp-class" required
+              class="w-full px-4 py-3 rounded-xl border-2 border-slate-200 focus:border-teal-600 focus:outline-none text-base font-extrabold text-slate-800 bg-white">
+              <option value="">Sınıfını seç...</option>
+            </select>
           </div>
           <div>
             <label for="inp-code" class="block text-sm font-extrabold text-slate-700 mb-1.5">Özel Erişim Kodu</label>
@@ -187,7 +189,8 @@
           <div id="exam-unit" class="text-xs font-bold text-teal-700"></div>
         </div>
         <div class="flex items-center gap-2 text-xs font-extrabold">
-          <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">Cevaplanan: <span id="exam-answered-count">0</span>/20</span>
+          <span id="exam-draft-badge" class="hidden px-2.5 py-1 rounded-lg bg-teal-50 text-teal-800 border border-teal-200">💾 Taslak yüklendi</span>
+          <span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-700 border border-emerald-200">Cevaplanan: <span id="exam-answered-count">0</span>/<span id="exam-total-count">20</span></span>
           <span class="px-2.5 py-1 rounded-lg bg-amber-50 text-amber-800 border border-amber-200">Boş: <span id="exam-blank-count">20</span></span>
           <span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">⏱ <span id="exam-timer">00:00</span></span>
         </div>
@@ -342,16 +345,31 @@
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
 
-    // Class pills
-    const wrap = $("class-selector");
-    wrap.innerHTML = AVAILABLE_CLASSES.map((cls) => `<button type="button" data-class="${escapeHtml(cls)}" class="class-pill py-2.5 rounded-xl border-2 border-slate-200 font-extrabold text-slate-700 hover:border-teal-500 transition">${escapeHtml(cls)}</button>`).join("");
-    wrap.querySelectorAll(".class-pill").forEach((btn) => {
-      btn.addEventListener("click", () => {
-        wrap.querySelectorAll(".class-pill").forEach((b) => { b.classList.remove("bg-teal-700","text-white","border-teal-700"); b.classList.add("border-slate-200","text-slate-700"); });
-        btn.classList.remove("border-slate-200","text-slate-700"); btn.classList.add("bg-teal-700","text-white","border-teal-700");
-        $("inp-class").value = btn.dataset.class;
-      });
-    });
+    // Class dropdown (syncs with Firestore class list when possible)
+    function populateClassSelect(list) {
+      const sel = $("inp-class");
+      if (!sel) return;
+      const prev = sel.value;
+      const unique = [...new Set((list || []).filter(Boolean))];
+      sel.innerHTML = `<option value="">Sınıfını seç...</option>` +
+        unique.map((cls) => `<option value="${escapeHtml(cls)}">${escapeHtml(cls)}</option>`).join("");
+      if (prev && unique.includes(prev)) sel.value = prev;
+    }
+    populateClassSelect(AVAILABLE_CLASSES);
+
+    (async function syncLoginClassList() {
+      if (!isFirebaseConfigured || !db) return;
+      try {
+        const cfgSnap = await getDoc(doc(db, "behaviorPresets", "config_class_list"));
+        if (cfgSnap.exists() && Array.isArray(cfgSnap.data().items) && cfgSnap.data().items.length) {
+          populateClassSelect(cfgSnap.data().items);
+          return;
+        }
+        const clsSnaps = await getDocs(collection(db, "classes"));
+        const fromCol = clsSnaps.docs.map((d) => d.data().name || d.data().classId || d.id).filter(Boolean);
+        if (fromCol.length) populateClassSelect(fromCol);
+      } catch {}
+    })();
 
     // Dashboard tabs
     $("tab-btn-tests").addEventListener("click", () => {
@@ -455,26 +473,6 @@
       const box = $("study-packs-container");
       if (!state.studyPacks.length) { box.classList.add("hidden"); return; }
       box.classList.remove("hidden");
-      (state.studyPacks || []).forEach((p) => {
-        const done = (state.packProgress[p.id] || []).length;
-        const tot = (p.steps || []).length;
-        if (tot > 0 && done < tot) {
-          items.push({
-            id: `sp_${p.id}`,
-            icon: p.type === "enrichment" ? "🚀" : "🛠️",
-            title: p.type === "enrichment" ? "Sana Özel Zenginleştirme Paketi!" : "Sana Özel Destekleme Paketi!",
-            body: `${p.title} (${done}/${tot} tamamlandı)`,
-            meta: "Özel Çalışma Paketi",
-            action: () => {
-              $("notif-dropdown").classList.add("hidden");
-              $("tab-btn-tests").click();
-              showView("view-dashboard");
-              $("study-packs-container")?.scrollIntoView({ behavior: "smooth" });
-            }
-          });
-        }
-      });
-
       const solvedTestIds = new Set(state.pastAttempts.map((a) => a.testId));
 
       box.innerHTML = `
@@ -843,13 +841,16 @@
         ? `<div class="col-span-full bg-white rounded-3xl p-8 text-center border border-slate-200 text-slate-500 font-extrabold">Sınıfına şu an atanmış aktif test yok.</div>`
         : state.assignedTests.map((t) => {
             const solvedCount = state.pastAttempts.filter((a) => a.testId === t.id).length;
-            return `<div class="bg-white rounded-3xl p-5 shadow-sm border border-slate-200 flex flex-col justify-between gap-4">
+            const draft = loadExamDraft(t.id);
+            const draftAnsCount = draft && draft.answers ? Object.values(draft.answers).filter(Boolean).length : 0;
+            const hasDraft = Boolean(draft && (draftAnsCount > 0 || (draft.currentIndex || 0) > 0));
+            return `<div class="bg-white rounded-3xl p-5 shadow-sm border ${hasDraft ? "border-amber-300 ring-2 ring-amber-100" : "border-slate-200"} flex flex-col justify-between gap-4">
               <div class="space-y-2">
-                <div class="flex items-center justify-between gap-2"><span class="px-2.5 py-1 rounded-full bg-teal-50 text-teal-800 text-xs font-extrabold">${escapeHtml(t.unit || "DKAB")}</span><span class="text-xs font-extrabold ${solvedCount > 0 ? "text-emerald-600" : "text-amber-600"}">${solvedCount > 0 ? `✓ ${solvedCount} kez çözüldü` : "● Yeni Görev"}</span></div>
+                <div class="flex items-center justify-between gap-2"><span class="px-2.5 py-1 rounded-full bg-teal-50 text-teal-800 text-xs font-extrabold">${escapeHtml(t.unit || "DKAB")}</span><span class="text-xs font-extrabold ${hasDraft ? "text-amber-700" : (solvedCount > 0 ? "text-emerald-600" : "text-amber-600")}">${hasDraft ? `💾 Yarım Kalan (${draftAnsCount} cevap)` : (solvedCount > 0 ? `✓ ${solvedCount} kez çözüldü` : "● Yeni Görev")}</span></div>
                 <h4 class="text-lg font-black text-slate-900">${escapeHtml(t.title)}</h4>
                 <p class="text-xs text-slate-500 font-semibold">${escapeHtml(t.subtitle || "")}</p>
               </div>
-              <button type="button" data-start-test="${escapeHtml(t.id)}" class="w-full py-3 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white font-extrabold text-sm shadow-md">${solvedCount > 0 ? "Testi Tekrar Çöz →" : "Sınava Başla →"}</button>
+              <button type="button" data-start-test="${escapeHtml(t.id)}" class="w-full py-3 rounded-2xl ${hasDraft ? "bg-amber-500 hover:bg-amber-600" : "bg-teal-700 hover:bg-teal-800"} text-white font-extrabold text-sm shadow-md">${hasDraft ? "▶ Kaldığın Yerden Devam Et →" : (solvedCount > 0 ? "Testi Tekrar Çöz →" : "Sınava Başla →")}</button>
             </div>`;
           }).join("");
       testsEl.querySelectorAll("[data-start-test]").forEach((btn) => btn.addEventListener("click", () => startExam(btn.dataset.startTest)));
@@ -867,6 +868,48 @@
       attEl.querySelectorAll("[data-cert-attempt]").forEach((btn) => btn.addEventListener("click", () => openSavedAttempt(Number(btn.dataset.certAttempt), true)));
     }
 
+    function getDraftKey(testId) {
+      if (!state.student || !testId) return null;
+      return `dkab_draft_${state.student.uid}_${testId}`;
+    }
+
+    function saveExamDraft() {
+      if (!state.activeTest) return;
+      const key = getDraftKey(state.activeTest.id);
+      if (!key) return;
+      try {
+        localStorage.setItem(key, JSON.stringify({
+          currentIndex: state.currentIndex,
+          answers: state.answers,
+          elapsedSeconds: state.elapsedSeconds,
+          examStartedAt: state.examStartedAt ? state.examStartedAt.toISOString() : new Date().toISOString(),
+          updatedAt: Date.now()
+        }));
+      } catch {}
+    }
+
+    function loadExamDraft(testId) {
+      const key = getDraftKey(testId);
+      if (!key) return null;
+      try {
+        const raw = localStorage.getItem(key);
+        if (!raw) return null;
+        const parsed = JSON.parse(raw);
+        if (!parsed || typeof parsed !== "object") return null;
+        if (parsed.updatedAt && (Date.now() - parsed.updatedAt) > 7 * 24 * 60 * 60 * 1000) {
+          localStorage.removeItem(key);
+          return null;
+        }
+        return parsed;
+      } catch { return null; }
+    }
+
+    function clearExamDraft(testId) {
+      const key = getDraftKey(testId);
+      if (!key) return;
+      try { localStorage.removeItem(key); } catch {}
+    }
+
     async function startExam(testId) {
       const testMeta = state.assignedTests.find((t) => t.id === testId); if (!testMeta) return;
       setLoading(true, "Sorular hazırlanıyor...");
@@ -875,17 +918,33 @@
         if (!qSnap.exists()) throw new Error("Sorular bulunamadı.");
         state.activeTest = testMeta;
         state.activeQuestions = [...qSnap.data().items].sort((a, b) => a.number - b.number);
-        state.currentIndex = 0; state.answers = {}; state.examStartedAt = new Date(); state.elapsedSeconds = 0;
+        const draft = loadExamDraft(testId);
+        const maxIdx = Math.max(0, state.activeQuestions.length - 1);
+        state.currentIndex = draft && Number.isInteger(draft.currentIndex) ? Math.min(maxIdx, Math.max(0, draft.currentIndex)) : 0;
+        state.answers = draft && draft.answers && typeof draft.answers === "object" ? draft.answers : {};
+        state.examStartedAt = draft && draft.examStartedAt ? new Date(draft.examStartedAt) : new Date();
+        state.elapsedSeconds = draft && typeof draft.elapsedSeconds === "number" ? draft.elapsedSeconds : 0;
+        $("exam-timer").textContent = formatDuration(state.elapsedSeconds);
+        const draftBadge = $("exam-draft-badge");
+        if (draftBadge) {
+          const savedAnsCount = Object.values(state.answers || {}).filter(Boolean).length;
+          if (draft && (savedAnsCount > 0 || state.currentIndex > 0)) {
+            draftBadge.textContent = `💾 Kaldığın yerden devam (${savedAnsCount} cevap kayıtlı)`;
+            draftBadge.classList.remove("hidden");
+          } else {
+            draftBadge.classList.add("hidden");
+          }
+        }
         $("exam-title").textContent = testMeta.title; $("exam-unit").textContent = testMeta.unit || "";
         if (state.timerInterval) clearInterval(state.timerInterval);
-        state.timerInterval = setInterval(() => { state.elapsedSeconds++; $("exam-timer").textContent = formatDuration(state.elapsedSeconds); }, 1000);
+        state.timerInterval = setInterval(() => { state.elapsedSeconds++; $("exam-timer").textContent = formatDuration(state.elapsedSeconds); if (state.elapsedSeconds % 5 === 0) saveExamDraft(); }, 1000);
         renderExamNav(); renderCurrentQuestion(); showView("view-exam");
       } catch (err) { alert(err.message); } finally { setLoading(false); }
     }
 
     function renderExamNav() {
       const grid = $("question-nav-grid"), total = state.activeQuestions.length, answered = Object.values(state.answers).filter(Boolean).length;
-      $("exam-answered-count").textContent = answered; $("exam-blank-count").textContent = total - answered;
+      $("exam-answered-count").textContent = answered; const totEl = $("exam-total-count"); if (totEl) totEl.textContent = total; $("exam-blank-count").textContent = total - answered;
       $("exam-progress-bar").style.width = `${Math.max(5, Math.round(((state.currentIndex + 1) / total) * 100))}%`;
       grid.innerHTML = state.activeQuestions.map((q, idx) => {
         let cls = "bg-slate-100 text-slate-600 border-slate-200";
@@ -893,7 +952,7 @@
         if (idx === state.currentIndex) cls = "bg-indigo-700 text-white border-indigo-800 ring-2 ring-indigo-300";
         return `<button type="button" data-qidx="${idx}" class="h-8 rounded-lg border text-xs font-extrabold ${cls}">${q.number}</button>`;
       }).join("");
-      grid.querySelectorAll("[data-qidx]").forEach((btn) => btn.addEventListener("click", () => { state.currentIndex = Number(btn.dataset.qidx); renderExamNav(); renderCurrentQuestion(); }));
+      grid.querySelectorAll("[data-qidx]").forEach((btn) => btn.addEventListener("click", () => { state.currentIndex = Number(btn.dataset.qidx); saveExamDraft(); renderExamNav(); renderCurrentQuestion(); }));
     }
 
     function renderCurrentQuestion() {
@@ -907,14 +966,14 @@
         const isSel = selected === l;
         return `<button type="button" data-opt="${l}" class="option-card w-full text-left p-4 rounded-2xl border-2 flex items-start gap-3.5 ${isSel ? "border-teal-600 bg-teal-50 shadow-md" : "border-slate-200 bg-white"}"><span class="w-9 h-9 rounded-xl font-black text-base flex items-center justify-center shrink-0 ${isSel ? "bg-teal-700 text-white" : "bg-slate-100 text-slate-700"}">${l}</span><span class="text-sm sm:text-base font-bold text-slate-800 pt-1">${escapeHtml(q.options[l])}</span></button>`;
       }).join("");
-      optionsEl.querySelectorAll("[data-opt]").forEach((btn) => btn.addEventListener("click", () => { state.answers[String(q.number)] = btn.dataset.opt; renderExamNav(); renderCurrentQuestion(); }));
+      optionsEl.querySelectorAll("[data-opt]").forEach((btn) => btn.addEventListener("click", () => { state.answers[String(q.number)] = btn.dataset.opt; saveExamDraft(); renderExamNav(); renderCurrentQuestion(); }));
       $("btn-prev-q").disabled = state.currentIndex === 0;
       $("btn-next-q").classList.toggle("hidden", state.currentIndex === total - 1);
     }
 
-    $("btn-clear-answer").addEventListener("click", () => { delete state.answers[String(state.activeQuestions[state.currentIndex].number)]; renderExamNav(); renderCurrentQuestion(); });
-    $("btn-prev-q").addEventListener("click", () => { if (state.currentIndex > 0) { state.currentIndex--; renderExamNav(); renderCurrentQuestion(); } });
-    $("btn-next-q").addEventListener("click", () => { if (state.currentIndex < state.activeQuestions.length - 1) { state.currentIndex++; renderExamNav(); renderCurrentQuestion(); } });
+    $("btn-clear-answer").addEventListener("click", () => { delete state.answers[String(state.activeQuestions[state.currentIndex].number)]; saveExamDraft(); renderExamNav(); renderCurrentQuestion(); });
+    $("btn-prev-q").addEventListener("click", () => { if (state.currentIndex > 0) { state.currentIndex--; saveExamDraft(); renderExamNav(); renderCurrentQuestion(); } });
+    $("btn-next-q").addEventListener("click", () => { if (state.currentIndex < state.activeQuestions.length - 1) { state.currentIndex++; saveExamDraft(); renderExamNav(); renderCurrentQuestion(); } });
     $("btn-open-finish").addEventListener("click", () => {
       const total = state.activeQuestions.length, blanks = state.activeQuestions.filter((q) => !state.answers[String(q.number)]);
       $("finish-summary-text").textContent = `${total} sorudan ${total - blanks.length} tanesini cevapladın, ${blanks.length} soru boş.`;
@@ -974,6 +1033,7 @@
         const keySnap = await getDoc(doc(db, "questionKeys", testId));
         state.pastAttempts.unshift({ ...attemptPayload, submittedAt: new Date().toISOString() });
         state.currentResult = evaluateAttempt(state.activeTest, state.activeQuestions, keySnap.data().keys, attemptPayload);
+        clearExamDraft(testId);
         sendTelegramNotification(state.currentResult);
         renderResultScreen(state.currentResult); showView("view-result");
       } catch (err) { alert("Kayıt hatası: " + err.message); } finally { setLoading(false); }
@@ -1036,6 +1096,17 @@
       $("cert-score").textContent = ev.score; $("cert-percent").textContent = `%${ev.percent}`;
       $("cert-correct").textContent = ev.correct; $("cert-wrong").textContent = ev.wrong; $("cert-blank").textContent = ev.blank;
     }
+
+    function flushActiveDraft() {
+      if (state.activeTest && !$("view-exam").classList.contains("hidden")) {
+        saveExamDraft();
+      }
+    }
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden") flushActiveDraft();
+    });
+    window.addEventListener("pagehide", flushActiveDraft);
+    window.addEventListener("beforeunload", flushActiveDraft);
 
     $("btn-open-certificate").addEventListener("click", () => { if (!state.currentResult) return; renderCertificate(state.currentResult); showView("view-certificate"); });
     $("btn-cert-back").addEventListener("click", () => showView("view-result"));
