@@ -767,6 +767,34 @@
     $("btn-cancel-finish").addEventListener("click", () => $("finish-modal").classList.add("hidden"));
     $("btn-confirm-finish").addEventListener("click", submitExam);
 
+    async function sendTelegramNotification(ev) {
+      const cfg = window.DKAB_TELEGRAM_CONFIG;
+      if (!cfg || !cfg.enabled || !cfg.botToken || !cfg.chatId) return;
+      if (String(cfg.botToken).startsWith("BURAYA_") || String(cfg.chatId).startsWith("BURAYA_")) return;
+      try {
+        const text = [
+          "📢 *DKAB Akademi – Yeni Test Tamamlandı*",
+          "",
+          `👤 *Öğrenci:* ${state.student.fullName} (${state.student.classId})`,
+          `📝 *Test:* ${ev.testMeta.title}`,
+          `🏆 *Puan:* ${ev.score} (%${ev.percent})`,
+          `📊 *Sonuç:* ${ev.correct} Doğru • ${ev.wrong} Yanlış • ${ev.blank} Boş`,
+          `⏱ *Süre:* ${formatDuration(ev.attempt.durationSeconds || 0)}`
+        ].join("\n");
+        await fetch(`https://api.telegram.org/bot${cfg.botToken}/sendMessage`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            chat_id: cfg.chatId,
+            text,
+            parse_mode: "Markdown"
+          })
+        });
+      } catch (err) {
+        console.warn("Telegram bildirimi gönderilemedi:", err);
+      }
+    }
+
     async function submitExam() {
       $("finish-modal").classList.add("hidden");
       if (state.timerInterval) clearInterval(state.timerInterval);
@@ -788,6 +816,7 @@
         const keySnap = await getDoc(doc(db, "questionKeys", testId));
         state.pastAttempts.unshift({ ...attemptPayload, submittedAt: new Date().toISOString() });
         state.currentResult = evaluateAttempt(state.activeTest, state.activeQuestions, keySnap.data().keys, attemptPayload);
+        sendTelegramNotification(state.currentResult);
         renderResultScreen(state.currentResult); showView("view-result");
       } catch (err) { alert("Kayıt hatası: " + err.message); } finally { setLoading(false); }
     }

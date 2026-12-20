@@ -23,3 +23,11 @@ window.DKAB_COURSES = ["DKAB"];
 
 // Kurum / Platform Başlığı (Belge ve Raporlarda görünür)
 window.DKAB_PLATFORM_TITLE = "DKAB Akademi – Etkileşimli Ölçme ve Değerlendirme";
+
+// Telegram Anlık Öğretmen Bildirimi (Öğrenci testi bitirdiğinde telefonunuza bildirim gelir)
+// @BotFather'dan aldığınız botToken ve @userinfobot'tan aldığınız chatId değerlerini aşağıya yazın.
+window.DKAB_TELEGRAM_CONFIG = {
+  enabled: true,
+  botToken: "8791969116:AAG19E2bYRdIWdLYKicDaV_ObwijA-2mhGg",
+  chatId: "963770271"
+};
