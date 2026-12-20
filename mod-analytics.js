@@ -1,8 +1,8 @@
 import {
-  adminState, CLASSES, BLOOM_ORDER,
+  adminState, CLASSES, BLOOM_ORDER, PLATFORM_TITLE,
   getLatestAttemptsForTest, aggregateEvaluations, computeClassroomPerformance,
   openStudentDetailModal, openAttemptDetailModal, navigateTo, registerChart,
-  escapeHtml, formatDateTr, formatDuration, pctColor, barColor
+  escapeHtml, formatDateTr, formatDuration, pctColor, barColor, triggerPrintHtml
 } from "./admin-core.js";
 
 function renderTestFilterBar(selectedTestId, includeClassFilter = false, selectedClass = "ALL", requireSingleTest = false) {
@@ -164,6 +164,198 @@ function renderOverview(root) {
 // ============================================================================
 // 2. SINIFLARIM (Şube Kartları + Öğrenci Listesi + En Çok Yanlış Yapılanlar)
 // ============================================================================
+
+function printClassAnalysisPdf(targetClasses, testId) {
+  const todayStr = new Date().toLocaleDateString("tr-TR", { day: "2-digit", month: "long", year: "numeric" });
+  const testObj = testId ? adminState.tests.find((t) => t.id === testId) : null;
+  const testLabel = testObj ? testObj.title : "Tüm Testler (Genel Ortalama)";
+
+  const validClasses = targetClasses.filter((cls) =>
+    adminState.students.some((s) => s.classId === cls && s.active !== false)
+  );
+  if (!validClasses.length) {
+    alert("PDF oluşturmak için seçili sınıflarda aktif öğrenci bulunamadı.");
+    return;
+  }
+
+  const pagesHtml = validClasses.map((clsName, pageIdx) => {
+    const roster = adminState.students.filter((s) => s.classId === clsName && s.active !== false);
+    const evals = testId
+      ? getLatestAttemptsForTest(testId, clsName)
+      : adminState.evaluatedAttempts.filter((e) => e.classId === clsName);
+
+    const evalByStu = {};
+    if (testId) {
+      evals.forEach((e) => { evalByStu[e.studentUid] = e; });
+    } else {
+      // Tüm testler seçiliyse öğrenci bazlı ortalama hesapla
+      const grouped = {};
+      evals.forEach((e) => {
+        if (!grouped[e.studentUid]) grouped[e.studentUid] = [];
+        grouped[e.studentUid].push(e);
+      });
+      Object.entries(grouped).forEach(([uid, list]) => {
+        const cnt = list.length;
+        evalByStu[uid] = {
+          correct: +(list.reduce((s, x) => s + x.correct, 0) / cnt).toFixed(1),
+          wrong: +(list.reduce((s, x) => s + x.wrong, 0) / cnt).toFixed(1),
+          blank: +(list.reduce((s, x) => s + x.blank, 0) / cnt).toFixed(1),
+          score: Math.round(list.reduce((s, x) => s + x.score, 0) / cnt),
+          percent: Math.round(list.reduce((s, x) => s + x.percent, 0) / cnt),
+          durationSeconds: Math.round(list.reduce((s, x) => s + (x.durationSeconds || 0), 0) / cnt),
+          attemptCount: cnt
+        };
+      });
+    }
+
+    const agg = aggregateEvaluations(evals);
+    const solvedRows = [];
+    const unsolvedRows = [];
+
+    roster.forEach((stu) => {
+      const ev = evalByStu[stu.uid];
+      if (ev) solvedRows.push({ stu, ev });
+      else unsolvedRows.push({ stu, ev: null });
+    });
+
+    solvedRows.sort((a, b) => (b.ev.score - a.ev.score) || (b.ev.correct - a.ev.correct) || a.stu.fullName.localeCompare(b.stu.fullName, "tr"));
+    unsolvedRows.sort((a, b) => a.stu.fullName.localeCompare(b.stu.fullName, "tr"));
+    const orderedRows = [...solvedRows, ...unsolvedRows];
+
+    const maxScore = solvedRows.length ? solvedRows[0].ev.score : "-";
+    const minScore = solvedRows.length ? solvedRows[solvedRows.length - 1].ev.score : "-";
+    const partRate = roster.length ? Math.round((solvedRows.length / roster.length) * 100) : 0;
+    const mostMissed = [...agg.items].sort((a, b) => b.wrongRate - a.wrongRate).slice(0, 5);
+
+    return `
+      <div style="font-family: 'Nunito', 'DejaVu Sans', system-ui, sans-serif; color: #0f172a; padding: 4px; ${pageIdx > 0 ? "page-break-before: always; break-before: page;" : ""}">
+        <!-- ÜST BAŞLIK -->
+        <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:3px solid #0f766e; padding-bottom:10px; margin-bottom:12px;">
+          <div style="display:flex; align-items:center; gap:10px;">
+            <div style="background:#0f766e; color:#ffffff; font-size:18px; font-weight:900; padding:7px 14px; border-radius:10px; text-align:center; line-height:1.1;">
+              ${escapeHtml(clsName)}
+              <div style="font-size:8px; font-weight:700; opacity:0.85; letter-spacing:0.5px; margin-top:2px;">SINIF ANALİZİ</div>
+            </div>
+            <div>
+              <div style="font-size:9px; font-weight:800; color:#0f766e; text-transform:uppercase; letter-spacing:0.7px;">${escapeHtml(PLATFORM_TITLE)}</div>
+              <div style="font-size:16px; font-weight:900; color:#0f172a; line-height:1.2;">Şube Başarı Sıralaması ve Sınav Analiz Raporu</div>
+              <div style="font-size:10px; font-weight:700; color:#475569;">Test: <strong style="color:#0f172a;">${escapeHtml(testLabel)}</strong></div>
+            </div>
+          </div>
+          <div style="text-align:right; font-size:9.5px; color:#475569; line-height:1.45;">
+            <div>Rapor Tarihi: <strong style="color:#0f172a;">${todayStr}</strong></div>
+            <div>Sınıf Mevcudu: <strong style="color:#0f172a;">${roster.length} Öğrenci</strong></div>
+            <div>Katılım: <strong style="color:#0f766e;">${solvedRows.length} Çözdü</strong> / ${unsolvedRows.length} Çözmedi</div>
+          </div>
+        </div>
+
+        <!-- 4'LÜ ÖZET KARTLARI -->
+        <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:12px;">
+          <div style="background:#f0fdfa; border:1px solid #99f6e4; border-radius:8px; padding:8px; text-align:center;">
+            <div style="font-size:8px; font-weight:800; color:#0f766e;">SINIF ORTALAMASI</div>
+            <div style="font-size:18px; font-weight:900; color:#134e4a;">${agg.count ? `%${agg.avgScore}` : "-"}</div>
+            <div style="font-size:8.5px; color:#475569; font-weight:700;">100 Üzerinden</div>
+          </div>
+          <div style="background:#eef2ff; border:1px solid #c7d2fe; border-radius:8px; padding:8px; text-align:center;">
+            <div style="font-size:8px; font-weight:800; color:#4338ca;">KATILIM ORANI</div>
+            <div style="font-size:18px; font-weight:900; color:#312e81;">%${partRate}</div>
+            <div style="font-size:8.5px; color:#475569; font-weight:700;">${solvedRows.length} / ${roster.length} Öğrenci</div>
+          </div>
+          <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:8px; text-align:center;">
+            <div style="font-size:8px; font-weight:800; color:#15803d;">ORTALAMA D / Y / B</div>
+            <div style="font-size:15px; font-weight:900; color:#14532d; margin-top:2px;">${agg.avgCorrect}D • ${agg.avgWrong}Y • ${agg.avgBlank}B</div>
+            <div style="font-size:8.5px; color:#475569; font-weight:700;">Soru Bazlı Ortalama</div>
+          </div>
+          <div style="background:#fffbeb; border:1px solid #fde68a; border-radius:8px; padding:8px; text-align:center;">
+            <div style="font-size:8px; font-weight:800; color:#b45309;">EN YÜKSEK / EN DÜŞÜK</div>
+            <div style="font-size:17px; font-weight:900; color:#78350f;">${maxScore} / ${minScore}</div>
+            <div style="font-size:8.5px; color:#475569; font-weight:700;">Puan Aralığı</div>
+          </div>
+        </div>
+
+        <!-- ÖĞRENCİ BAŞARI SIRALAMA TABLOSU -->
+        <table style="width:100%; border-collapse:collapse; font-size:9.3px; margin-bottom:12px;">
+          <thead>
+            <tr style="background:#0f766e; color:#ffffff;">
+              <th style="border:1px solid #0d9488; padding:5px 4px; width:30px;">Sıra</th>
+              <th style="border:1px solid #0d9488; padding:5px 4px; width:44px;">No</th>
+              <th style="border:1px solid #0d9488; padding:5px 6px; text-align:left;">Öğrenci Adı Soyadı</th>
+              <th style="border:1px solid #0d9488; padding:5px 4px; width:58px;">Durum</th>
+              <th style="border:1px solid #0d9488; padding:5px 4px; width:42px;">Doğru</th>
+              <th style="border:1px solid #0d9488; padding:5px 4px; width:42px;">Yanlış</th>
+              <th style="border:1px solid #0d9488; padding:5px 4px; width:38px;">Boş</th>
+              <th style="border:1px solid #0d9488; padding:5px 4px; width:56px;">Puan</th>
+              <th style="border:1px solid #0d9488; padding:5px 4px; width:48px;">Süre</th>
+            </tr>
+          </thead>
+          <tbody>
+            ${orderedRows.map(({ stu, ev }, idx) => {
+              const bg = idx % 2 === 0 ? "#ffffff" : "#f8fafc";
+              const rankTxt = ev ? (idx === 0 ? "🥇 1" : idx === 1 ? "🥈 2" : idx === 2 ? "🥉 3" : String(idx + 1)) : "-";
+              const scoreStyle = !ev ? "background:#f1f5f9; color:#64748b;" : ev.score >= 80 ? "background:#dcfce7; color:#166534;" : ev.score >= 60 ? "background:#fef3c7; color:#92400e;" : "background:#ffe4e6; color:#9f1239;";
+              return `
+                <tr style="background:${bg}; page-break-inside:avoid;">
+                  <td style="border:1px solid #cbd5e1; padding:4px; text-align:center; font-weight:900; color:#334155;">${rankTxt}</td>
+                  <td style="border:1px solid #cbd5e1; padding:4px; text-align:center; font-weight:700; color:#64748b;">${escapeHtml(stu.schoolNo || "-")}</td>
+                  <td style="border:1px solid #cbd5e1; padding:4px 6px; font-weight:800; color:#0f172a;">${escapeHtml(stu.fullName)}</td>
+                  <td style="border:1px solid #cbd5e1; padding:4px; text-align:center; font-weight:800; font-size:8.3px;">
+                    ${ev ? `<span style="color:#15803d;">✓ Çözdü</span>` : `<span style="color:#b45309;">○ Çözmedi</span>`}
+                  </td>
+                  <td style="border:1px solid #cbd5e1; padding:4px; text-align:center; font-weight:800; color:#166534;">${ev ? ev.correct : "-"}</td>
+                  <td style="border:1px solid #cbd5e1; padding:4px; text-align:center; font-weight:800; color:#9f1239;">${ev ? ev.wrong : "-"}</td>
+                  <td style="border:1px solid #cbd5e1; padding:4px; text-align:center; font-weight:700; color:#92400e;">${ev ? ev.blank : "-"}</td>
+                  <td style="border:1px solid #cbd5e1; padding:4px; text-align:center;">
+                    <span style="display:inline-block; padding:1px 6px; border-radius:8px; font-weight:900; font-size:8.8px; ${scoreStyle}">${ev ? `${ev.score}` : "-"}</span>
+                  </td>
+                  <td style="border:1px solid #cbd5e1; padding:4px; text-align:center; font-weight:700; color:#475569;">${ev ? formatDuration(ev.durationSeconds) : "-"}</td>
+                </tr>`;
+            }).join("")}
+          </tbody>
+        </table>
+
+        <!-- EN ÇOK YANLIŞ YAPILAN SORULAR & SÜREÇ/BLOOM ÖZETİ -->
+        <div style="display:grid; grid-template-columns: 1.3fr 1fr; gap:10px; margin-bottom:12px; page-break-inside:avoid;">
+          <div style="background:#fff1f2; border:1px solid #fecdd3; border-radius:8px; padding:8px 10px;">
+            <div style="font-size:9.5px; font-weight:900; color:#9f1239; margin-bottom:4px;">⚠️ En Çok Yanlış / Boş Yapılan Sorular</div>
+            ${mostMissed.length === 0 ? `<div style="font-size:8.5px; color:#64748b;">Henüz soru verisi bulunmuyor.</div>` : `
+              <table style="width:100%; border-collapse:collapse; font-size:8.4px;">
+                ${mostMissed.map((it) => `
+                  <tr style="border-bottom:1px solid #ffe4e6;">
+                    <td style="padding:3px 2px; font-weight:900; color:#0f172a; width:48px;">Soru ${it.number}</td>
+                    <td style="padding:3px 4px; color:#475569; font-weight:700;">${escapeHtml(it.processCode || "-")} • ${escapeHtml(it.bloomLevel || "-")}</td>
+                    <td style="padding:3px 2px; text-align:right; font-weight:900; color:#be123c; width:56px;">%${it.wrongRate} Hata</td>
+                  </tr>`).join("")}
+              </table>`}
+          </div>
+
+          <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:8px 10px;">
+            <div style="font-size:9.5px; font-weight:900; color:#0f766e; margin-bottom:4px;">🧩 Süreç Bileşeni & Bloom Özeti</div>
+            ${agg.processes.length === 0 ? `<div style="font-size:8.5px; color:#64748b;">Veri yok.</div>` : `
+              <div style="font-size:8.3px; line-height:1.5; color:#1e293b;">
+                <div><strong>Süreç:</strong> ${agg.processes.map((p) => `${escapeHtml(p.code)} (%${p.percent})`).join(" • ")}</div>
+                <div style="margin-top:3px;"><strong>Bloom:</strong> ${agg.blooms.map((b) => `${escapeHtml(b.level)} (%${b.percent})`).join(" • ")}</div>
+              </div>`}
+          </div>
+        </div>
+
+        <!-- ALT BİLGİ & İMZA -->
+        <div style="display:flex; justify-content:space-between; align-items:flex-end; border-top:1.5px solid #cbd5e1; padding-top:8px; font-size:8.2px; color:#64748b;">
+          <div>
+            <div><strong>DKAB Akademi Ölçme ve Değerlendirme Sistemi</strong> • ${escapeHtml(clsName)} Şubesi Başarı Sıralaması</div>
+            <div>Not: Sıralama, öğrencilerin seçili testteki son resmi denemelerine göre otomatik hesaplanmıştır.</div>
+          </div>
+          <div style="text-align:center; width:150px;">
+            <div style="border-bottom:1px solid #475569; height:22px; margin-bottom:3px;"></div>
+            <div style="font-weight:800; color:#0f172a; font-size:9px;">DKAB Öğretmeni</div>
+          </div>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  triggerPrintHtml(pagesHtml);
+}
+
 function renderClasses(root) {
   const testId = adminState.ui.selectedTestId || adminState.tests[0]?.id || "";
   const activeDetailClass = adminState.ui.selectedClassDetail;
@@ -212,7 +404,10 @@ function renderClasses(root) {
             <h3 class="text-xl font-black text-slate-900">${escapeHtml(activeDetailClass)} Sınıfı Ayrıntılı Analizi</h3>
             <p class="text-xs font-semibold text-slate-500">Öğrenci adına tıklayarak kişisel analiz ekranını ve geçmiş sınavlarını açabilirsiniz.</p>
           </div>
-          <button id="btn-close-cls-detail" type="button" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold">Kapat ✕</button>
+          <div class="flex flex-wrap gap-2">
+            <button id="btn-print-single-cls-pdf" type="button" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-extrabold shadow">🖨️ ${escapeHtml(activeDetailClass)} A4 PDF Raporu</button>
+            <button id="btn-close-cls-detail" type="button" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold">Kapat ✕</button>
+          </div>
         </div>
 
         <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
@@ -271,9 +466,12 @@ function renderClasses(root) {
   }
 
   root.innerHTML = `
-    <div>
-      <h2 class="text-2xl font-black text-slate-900">Sınıflarım</h2>
-      <p class="text-xs sm:text-sm text-slate-500 font-semibold">Şube kartına tıklayarak öğrenci listesini, çözmeyenleri ve en çok zorlanılan soruları görüntüleyin.</p>
+    <div class="flex flex-wrap items-center justify-between gap-3">
+      <div>
+        <h2 class="text-2xl font-black text-slate-900">Sınıflarım</h2>
+        <p class="text-xs sm:text-sm text-slate-500 font-semibold">Şube kartına tıklayarak öğrenci listesini, çözmeyenleri ve en çok zorlanılan soruları görüntüleyin.</p>
+      </div>
+      <button id="btn-print-all-cls-pdf" type="button" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-xs sm:text-sm shadow">🖨️ Tüm Sınıflar A4 PDF Raporu</button>
     </div>
     ${renderTestFilterBar(testId, false)}
     <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">${cardsHtml}</div>
@@ -285,6 +483,8 @@ function renderClasses(root) {
     el.addEventListener("click", () => { adminState.ui.selectedClassDetail = el.dataset.selectClass; renderClasses(root); });
   });
   root.querySelector("#btn-close-cls-detail")?.addEventListener("click", () => { adminState.ui.selectedClassDetail = null; renderClasses(root); });
+  root.querySelector("#btn-print-single-cls-pdf")?.addEventListener("click", () => { if (activeDetailClass) printClassAnalysisPdf([activeDetailClass], testId); });
+  root.querySelector("#btn-print-all-cls-pdf")?.addEventListener("click", () => { printClassAnalysisPdf(CLASSES, testId); });
   root.querySelectorAll("[data-open-stu]").forEach((b) => b.addEventListener("click", () => openStudentDetailModal(b.dataset.openStu)));
 }
 
