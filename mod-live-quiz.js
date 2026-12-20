@@ -576,7 +576,7 @@ function renderCreateTab(container, root) {
             ${draftQuestions.length === 0 ? `<div class="text-xs text-slate-400 font-bold py-3 text-center">Henüz soru eklenmedi.</div>` : draftQuestions.map((q, i) => `
               <div class="p-3 rounded-xl bg-slate-50 border border-slate-200 flex items-start justify-between gap-3 text-xs">
                 <div class="space-y-1">
-                  <div class="font-black text-slate-900">${i + 1}. ${escapeHtml(q.stem)}</div>
+                  <div class="font-black text-slate-900">${i + 1}. ${q.contextHtml ? `<span class="mr-1 px-1.5 py-0.5 rounded bg-teal-100 text-teal-800 text-[10px]">📄 Bağlamlı</span>` : ""}${escapeHtml(q.stem)}</div>
                   <div class="text-slate-600 font-semibold">
                     A) ${escapeHtml(q.options.A)} • B) ${escapeHtml(q.options.B)} • C) ${escapeHtml(q.options.C)} • D) ${escapeHtml(q.options.D)}
                     <span class="ml-2 px-1.5 py-0.5 rounded bg-emerald-100 text-emerald-800 font-black">Doğru: ${escapeHtml(q.correctOption)}</span>
@@ -613,6 +613,8 @@ function renderCreateTab(container, root) {
       const cor = keys[String(q.number)]?.correctOption || "A";
       const cleanStem = String(q.stem || "").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
       draftQuestions.push({
+        contextTitle: q.contextTitle || "",
+        contextHtml: q.contextHtml || "",
         stem: cleanStem,
         options: { A: q.options?.A || "", B: q.options?.B || "", C: q.options?.C || "", D: q.options?.D || "" },
         correctOption: cor
@@ -911,6 +913,11 @@ function renderHostControlView(root) {
             </div>
           </div>
 
+          ${curQ.contextHtml ? `
+            <div class="rounded-2xl bg-slate-50 border border-slate-200 p-4 text-sm text-slate-800 leading-relaxed overflow-x-auto space-y-1.5">
+              ${curQ.contextTitle ? `<div class="text-xs font-black text-teal-700 uppercase tracking-wide">${escapeHtml(curQ.contextTitle)}</div>` : ""}
+              <div>${curQ.contextHtml}</div>
+            </div>` : ""}
           <h3 class="text-xl font-black text-slate-900">${escapeHtml(curQ.stem)}</h3>
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             ${["A", "B", "C", "D"].map((l) => {

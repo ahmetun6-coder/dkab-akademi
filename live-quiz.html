@@ -116,7 +116,11 @@
       </div>
 
       <!-- Question Card -->
-      <div class="bg-white text-slate-900 rounded-3xl p-5 sm:p-7 shadow-2xl space-y-5">
+      <div class="bg-white text-slate-900 rounded-3xl p-5 sm:p-7 shadow-2xl space-y-4">
+        <div id="q-context-wrap" class="hidden rounded-2xl bg-slate-50 border border-slate-200 p-3.5 sm:p-4 text-xs sm:text-sm text-slate-800 leading-relaxed overflow-x-auto space-y-1.5">
+          <div id="q-context-title" class="hidden text-[11px] font-black text-teal-700 uppercase tracking-wide"></div>
+          <div id="q-context-box"></div>
+        </div>
         <h2 id="q-stem-text" class="text-lg sm:text-2xl font-black leading-snug text-center"></h2>
         <div id="q-options-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
         <div id="q-feedback-box" class="hidden p-4 rounded-2xl text-center font-black text-sm sm:text-base"></div>
@@ -515,6 +519,20 @@
       $("my-score-hud").textContent = String(myScore);
       $("q-streak-badge").classList.toggle("hidden", myStreak < 1);
       $("q-streak-badge").textContent = `🔥 Seri: ${myStreak}`;
+      const ctxWrap = $("q-context-wrap");
+      const ctxTitle = $("q-context-title");
+      const ctxBox = $("q-context-box");
+      if (q.contextHtml && ctxWrap && ctxBox) {
+        ctxBox.innerHTML = q.contextHtml;
+        if (ctxTitle) {
+          ctxTitle.textContent = q.contextTitle || "";
+          ctxTitle.classList.toggle("hidden", !q.contextTitle);
+        }
+        ctxWrap.classList.remove("hidden");
+      } else if (ctxWrap) {
+        ctxWrap.classList.add("hidden");
+        if (ctxBox) ctxBox.innerHTML = "";
+      }
       $("q-stem-text").textContent = q.stem;
 
       // Motivation & Comeback Banner
