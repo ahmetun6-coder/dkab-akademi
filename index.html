@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>DKAB Akademi – 5. Sınıf Etkileşimli Ölçme ve Değerlendirme</title>
+  <title>DKAB Akademi – Etkileşimli Ölçme ve Değerlendirme</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.4/dist/chart.umd.min.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
@@ -52,7 +52,18 @@
           <div id="hdr-student-info" class="text-xs font-semibold text-teal-700 truncate"></div>
         </div>
       </div>
-      <div class="flex items-center gap-2 shrink-0">
+      <div class="flex items-center gap-2 shrink-0 relative">
+        <button id="btn-notif-bell" type="button" title="Bildirimler" class="relative w-9 h-9 rounded-xl bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-800 flex items-center justify-center text-lg transition border border-slate-200">
+          🔔
+          <span id="notif-badge" class="hidden absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center shadow ring-2 ring-white">0</span>
+        </button>
+        <div id="notif-dropdown" class="hidden absolute right-0 top-12 w-80 sm:w-96 max-w-[92vw] bg-white rounded-2xl shadow-2xl border border-slate-200 z-50 overflow-hidden animate-fade-in">
+          <div class="px-4 py-3 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
+            <span class="font-black text-slate-900 text-sm">🔔 Bildirimlerim</span>
+            <button id="btn-notif-mark-all" type="button" class="text-[11px] font-extrabold text-teal-700 hover:underline">Tümünü Okundu İşaretle</button>
+          </div>
+          <div id="notif-list" class="max-h-80 overflow-y-auto divide-y divide-slate-100"></div>
+        </div>
         <button id="btn-go-dashboard" class="hidden px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-bold transition">Ana Panel</button>
         <button id="btn-logout" class="px-3 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-xs sm:text-sm font-bold border border-rose-200 transition">Çıkış</button>
       </div>
@@ -72,7 +83,7 @@
       <div class="geo-bg rounded-t-3xl p-6 sm:p-7 text-white text-center shadow-lg">
         <div class="w-16 h-16 mx-auto mb-3 rounded-2xl bg-white/15 backdrop-blur border border-white/25 flex items-center justify-center text-3xl">📖</div>
         <h1 class="text-2xl sm:text-3xl font-black tracking-tight">DKAB Akademi</h1>
-        <p class="text-teal-100 text-sm font-semibold mt-1">5. Sınıf Etkileşimli Ölçme ve Değerlendirme Platformu</p>
+        <p class="text-teal-100 text-sm font-semibold mt-1">Etkileşimli Ölçme ve Değerlendirme Platformu</p>
       </div>
 
       <div class="bg-white rounded-b-3xl p-6 sm:p-7 shadow-xl border-x border-b border-slate-200">
@@ -260,7 +271,7 @@
     </div>
     <section id="certificate-sheet" class="bg-white rounded-2xl shadow-xl border-4 border-double border-teal-700 p-6 sm:p-9 space-y-5">
       <div class="text-center border-b-2 border-teal-100 pb-4">
-        <div class="text-xs font-extrabold tracking-widest text-teal-700 uppercase">Türkiye Yüzyılı Maarif Modeli • 5. Sınıf DKAB</div>
+        <div class="text-xs font-extrabold tracking-widest text-teal-700 uppercase">Türkiye Yüzyılı Maarif Modeli • DKAB Akademi</div>
         <h1 class="text-2xl sm:text-3xl font-black text-slate-900 mt-1">KATILIM VE ÖĞRENME BAŞARI BELGESİ</h1>
         <div id="cert-test-topic" class="text-sm font-bold text-amber-700 mt-1"></div>
       </div>
@@ -503,6 +514,163 @@
       `;
     }
 
+    function getSeenNotifSet() {
+      if (!state.student) return new Set();
+      try {
+        const raw = localStorage.getItem(`dkab_notif_seen_${state.student.uid}`);
+        return new Set(raw ? JSON.parse(raw) : []);
+      } catch { return new Set(); }
+    }
+
+    function saveSeenNotifSet(setObj) {
+      if (!state.student) return;
+      try { localStorage.setItem(`dkab_notif_seen_${state.student.uid}`, JSON.stringify([...setObj])); } catch {}
+    }
+
+    function buildStudentNotifications() {
+      const items = [];
+      if (!state.student) return items;
+
+      const solvedTestIds = new Set(state.pastAttempts.map((a) => a.testId));
+      state.assignedTests.forEach((t) => {
+        if (!solvedTestIds.has(t.id)) {
+          items.push({
+            id: `test_${t.id}`,
+            icon: "📝",
+            title: "Yeni Test Atandı!",
+            body: t.title,
+            meta: t.unit || "DKAB",
+            action: () => { $("notif-dropdown").classList.add("hidden"); startExam(t.id); }
+          });
+        }
+      });
+
+      if (state.weeklyBriefs.length) {
+        const b = state.weeklyBriefs[0];
+        items.push({
+          id: `wb_${b.id}`,
+          icon: "📖",
+          title: "Haftanın Konusu Yayınlandı",
+          body: b.title,
+          meta: b.outcomeCode ? `Kazanım ${b.outcomeCode}` : "Haftalık Özet",
+          action: () => {
+            $("notif-dropdown").classList.add("hidden");
+            $("tab-btn-tests").click();
+            showView("view-dashboard");
+            $("weekly-brief-container")?.scrollIntoView({ behavior: "smooth" });
+          }
+        });
+
+        const spot = b.spotlightByClass?.[state.student.classId];
+        if (spot && spot.enabled && spot.name) {
+          items.push({
+            id: `spot_${b.id}_${spot.name}`,
+            icon: "🌟",
+            title: `${state.student.classId} Haftanın Öğrencisi!`,
+            body: `${spot.name}${spot.reason ? " — " + spot.reason : ""}`,
+            meta: "Tebrikler!",
+            action: () => {
+              $("notif-dropdown").classList.add("hidden");
+              $("tab-btn-tests").click();
+              showView("view-dashboard");
+            }
+          });
+        }
+      }
+
+      const hist = state.studentSummary?.history || [];
+      hist.slice(0, 5).forEach((h) => {
+        if (!h.note && !h.pts && !h.hw) return;
+        const parts = [];
+        if (h.hw) parts.push(`Ödev: ${h.hw}`);
+        if (h.pts) parts.push(`Davranış: ${h.pts > 0 ? "+" : ""}${h.pts}`);
+        if (h.note) parts.push(`Not: ${h.note}`);
+        items.push({
+          id: `cls_${h.date}_${h.pts || 0}_${(h.note || "").length}_${h.hw || ""}`,
+          icon: h.note ? "💬" : (h.pts > 0 ? "⭐" : "📋"),
+          title: `Sınıf İçi Kayıt (${h.date})`,
+          body: parts.join(" • "),
+          meta: h.topic || "Sınıf İçi Takip",
+          action: () => {
+            $("notif-dropdown").classList.add("hidden");
+            showView("view-dashboard");
+            $("tab-btn-tracking").click();
+          }
+        });
+      });
+
+      return items;
+    }
+
+    function renderNotifications() {
+      const items = buildStudentNotifications();
+      const seen = getSeenNotifSet();
+      const unreadCount = items.filter((it) => !seen.has(it.id)).length;
+      const badge = $("notif-badge");
+      if (unreadCount > 0) {
+        badge.textContent = unreadCount > 9 ? "9+" : String(unreadCount);
+        badge.classList.remove("hidden");
+      } else {
+        badge.classList.add("hidden");
+      }
+
+      const listEl = $("notif-list");
+      if (!items.length) {
+        listEl.innerHTML = `<div class="p-6 text-center text-xs font-bold text-slate-400">Şu an yeni bir bildirimin yok.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = items.map((it, idx) => {
+        const isUnread = !seen.has(it.id);
+        return `
+          <button type="button" data-notif-idx="${idx}" class="w-full text-left px-4 py-3 hover:bg-slate-50 transition flex items-start gap-3 ${isUnread ? "bg-teal-50/50" : "bg-white"}">
+            <span class="text-xl shrink-0 mt-0.5">${it.icon}</span>
+            <div class="min-w-0 flex-1">
+              <div class="flex items-center justify-between gap-2">
+                <span class="font-black text-xs text-slate-900 truncate">${escapeHtml(it.title)}</span>
+                ${isUnread ? `<span class="w-2 h-2 rounded-full bg-rose-500 shrink-0"></span>` : ""}
+              </div>
+              <div class="text-xs font-semibold text-slate-600 line-clamp-2 mt-0.5">${escapeHtml(it.body)}</div>
+              <div class="text-[10px] font-bold text-teal-700 mt-1">${escapeHtml(it.meta)}</div>
+            </div>
+          </button>`;
+      }).join("");
+
+      listEl.querySelectorAll("[data-notif-idx]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const it = items[Number(btn.dataset.notifIdx)];
+          if (!it) return;
+          const s = getSeenNotifSet();
+          s.add(it.id);
+          saveSeenNotifSet(s);
+          renderNotifications();
+          if (typeof it.action === "function") it.action();
+        });
+      });
+    }
+
+    $("btn-notif-bell").addEventListener("click", (e) => {
+      e.stopPropagation();
+      $("notif-dropdown").classList.toggle("hidden");
+    });
+
+    $("btn-notif-mark-all").addEventListener("click", (e) => {
+      e.stopPropagation();
+      const items = buildStudentNotifications();
+      const s = getSeenNotifSet();
+      items.forEach((it) => s.add(it.id));
+      saveSeenNotifSet(s);
+      renderNotifications();
+    });
+
+    document.addEventListener("click", (e) => {
+      const dd = $("notif-dropdown");
+      const bell = $("btn-notif-bell");
+      if (dd && !dd.classList.contains("hidden") && !dd.contains(e.target) && !bell.contains(e.target)) {
+        dd.classList.add("hidden");
+      }
+    });
+
     function renderDashboard() {
       $("dash-student-name").textContent = state.student.fullName;
       $("dash-class-badge").textContent = `${state.student.classId} SINIFI`;
@@ -510,6 +678,7 @@
       $("dash-stat-attempts").textContent = state.pastAttempts.length;
       renderWeeklyBriefCard();
       renderTrackingTab();
+      renderNotifications();
 
       const testsEl = $("assigned-tests-list");
       testsEl.innerHTML = state.assignedTests.length === 0
