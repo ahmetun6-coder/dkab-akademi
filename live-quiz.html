@@ -179,30 +179,53 @@
     // Audio Manager (Suno AI mp3 + Web Audio SFX)
     let bgAudio = null;
     let currentTrack = "";
+    let desiredTrack = "";
     let audioCtx = null;
+    let pendingPlayRetry = false;
 
     function getAudioCtx() {
       if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
-      if (audioCtx.state === "suspended") audioCtx.resume();
+      if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
       return audioCtx;
     }
 
+    function unlockAudio() {
+      try { getAudioCtx(); } catch {}
+    }
+
+    function scheduleAudioRetry() {
+      if (pendingPlayRetry) return;
+      pendingPlayRetry = true;
+      const retry = () => {
+        pendingPlayRetry = false;
+        if (soundEnabled && desiredTrack && bgAudio && bgAudio.paused) {
+          bgAudio.play().catch(() => {});
+        }
+      };
+      document.addEventListener("pointerdown", retry, { once: true });
+    }
+
     function playBgMusic(trackName) {
-      if (!soundEnabled) return;
-      if (currentTrack === trackName && bgAudio && !bgAudio.paused) return;
-      stopBgMusic();
+      desiredTrack = trackName;
+      if (!soundEnabled || !trackName) return;
+      if (currentTrack === trackName && bgAudio) {
+        if (bgAudio.paused) bgAudio.play().catch(() => scheduleAudioRetry());
+        return;
+      }
+      stopBgMusic(false);
       currentTrack = trackName;
       try {
         bgAudio = new Audio(`audio/${trackName}.mp3`);
         bgAudio.loop = true;
         bgAudio.volume = 0.35;
-        bgAudio.play().catch(() => {}); // Silently ignore if audio file not uploaded yet
+        bgAudio.play().catch(() => scheduleAudioRetry());
       } catch {}
     }
 
-    function stopBgMusic() {
+    function stopBgMusic(clearDesired = false) {
       if (bgAudio) { try { bgAudio.pause(); bgAudio.currentTime = 0; } catch {} bgAudio = null; }
       currentTrack = "";
+      if (clearDesired) desiredTrack = "";
     }
 
     function playSfx(type) {
@@ -269,7 +292,12 @@
     $("btn-sound-toggle").addEventListener("click", () => {
       soundEnabled = !soundEnabled;
       $("btn-sound-toggle").textContent = soundEnabled ? "🔊 Müzik: Açık" : "🔇 Müzik: Kapalı";
-      if (!soundEnabled) stopBgMusic();
+      if (!soundEnabled) {
+        stopBgMusic(false);
+      } else {
+        unlockAudio();
+        if (desiredTrack) playBgMusic(desiredTrack);
+      }
     });
 
     function showView(id) {
@@ -365,6 +393,7 @@
     // JOIN LIVE ROOM
     $("join-form").addEventListener("submit", async (e) => {
       e.preventDefault();
+      unlockAudio();
       $("join-err").classList.add("hidden");
       if (!student) { $("join-err").textContent = "Önce Ana Panelden giriş yapmalısın."; $("join-err").classList.remove("hidden"); return; }
       const code = $("inp-room-code").value.trim();
@@ -464,7 +493,7 @@
       if (ph === "podium") {
         if (lastRenderedPhase !== "podium") {
           lastRenderedPhase = "podium";
-          stopBgMusic();
+          stopBgMusic(true);
           playSfx("podium");
         }
         renderPodiumView();
@@ -728,6 +757,7 @@
 
     function startSoloQuiz(quiz) {
       if (!quiz || !quiz.questions?.length) return;
+      unlockAudio();
       resetGameVars();
       mode = "solo";
       soloQuiz = quiz;
@@ -737,7 +767,7 @@
 
     function runSoloQuestion() {
       if (soloIdx >= soloQuiz.questions.length) {
-        stopBgMusic();
+        stopBgMusic(true);
         playSfx("podium");
         renderPodiumView();
         showView("v-podium");
@@ -751,7 +781,7 @@
     }
 
     $("btn-solo-next").addEventListener("click", () => { soloIdx++; runSoloQuestion(); });
-    $("btn-podium-home").addEventListener("click", () => { resetGameVars(); stopBgMusic(); showView("v-home"); });
+    $("btn-podium-home").addEventListener("click", () => { resetGameVars(); stopBgMusic(true); showView("v-home"); });
   </script>
 </body>
 </html>

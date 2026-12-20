@@ -16,6 +16,188 @@ let hostPlayers = [];
 let unsubRoom = null;
 let unsubPlayers = null;
 let hostTimerInterval = null;
+let hostNavCleanupBound = false;
+
+// Host Audio Manager (Suno AI audio/lobi.mp3, yarisma.mp3, final.mp3 + Web Audio SFX)
+let hostSoundEnabled = true;
+let hostVolume = 0.45;
+let hostBgAudio = null;
+let hostCurrentTrack = "";
+let hostDesiredTrack = "";
+let hostAudioCtx = null;
+let hostLastAudioPhase = "";
+let hostLastAudioQIdx = -99;
+let hostPendingPlayRetry = false;
+
+function getHostAudioCtx() {
+  if (!hostAudioCtx) hostAudioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  if (hostAudioCtx.state === "suspended") hostAudioCtx.resume().catch(() => {});
+  return hostAudioCtx;
+}
+
+function unlockHostAudio() {
+  try { getHostAudioCtx(); } catch {}
+}
+
+function getHostVolumeMultiplier(phase) {
+  if (phase === "reveal") return 0.35;
+  if (phase === "leaderboard") return 0.55;
+  return 1;
+}
+
+function playHostBgMusic(trackName, volMult = 1) {
+  hostDesiredTrack = trackName;
+  if (!hostSoundEnabled || !trackName) return;
+  const targetVol = Math.max(0, Math.min(1, hostVolume * volMult));
+  if (hostCurrentTrack === trackName && hostBgAudio) {
+    hostBgAudio.volume = targetVol;
+    if (hostBgAudio.paused) {
+      hostBgAudio.play().catch(() => scheduleHostAudioRetry());
+    }
+    return;
+  }
+  stopHostBgMusic(false);
+  hostCurrentTrack = trackName;
+  try {
+    hostBgAudio = new Audio(`audio/${trackName}.mp3`);
+    hostBgAudio.loop = true;
+    hostBgAudio.volume = targetVol;
+    hostBgAudio.play().catch(() => scheduleHostAudioRetry());
+  } catch {}
+}
+
+function scheduleHostAudioRetry() {
+  if (hostPendingPlayRetry) return;
+  hostPendingPlayRetry = true;
+  const retry = () => {
+    hostPendingPlayRetry = false;
+    if (hostSoundEnabled && hostDesiredTrack && hostBgAudio && hostBgAudio.paused) {
+      hostBgAudio.play().catch(() => {});
+    }
+  };
+  document.addEventListener("pointerdown", retry, { once: true });
+}
+
+function stopHostBgMusic(clearDesired = false) {
+  if (hostBgAudio) {
+    try { hostBgAudio.pause(); hostBgAudio.currentTime = 0; } catch {}
+    hostBgAudio = null;
+  }
+  hostCurrentTrack = "";
+  if (clearDesired) hostDesiredTrack = "";
+}
+
+function playHostSfx(type) {
+  if (!hostSoundEnabled) return;
+  try {
+    const ctx = getHostAudioCtx();
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain); gain.connect(ctx.destination);
+
+    if (type === "reveal") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(440, now);
+      osc.frequency.exponentialRampToValueAtTime(880, now + 0.18);
+      gain.gain.setValueAtTime(0.2, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+      osc.start(now); osc.stop(now + 0.26);
+    } else if (type === "leaderboard") {
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(330, now);
+      osc.frequency.setValueAtTime(440, now + 0.1);
+      osc.frequency.setValueAtTime(554.37, now + 0.2);
+      osc.frequency.setValueAtTime(659.25, now + 0.3);
+      gain.gain.setValueAtTime(0.2, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+      osc.start(now); osc.stop(now + 0.5);
+    } else if (type === "tick") {
+      osc.type = "square";
+      osc.frequency.setValueAtTime(880, now);
+      gain.gain.setValueAtTime(0.08, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      osc.start(now); osc.stop(now + 0.06);
+    } else if (type === "podium") {
+      [523.25, 659.25, 783.99, 1046.5].forEach((freq, i) => {
+        const o = ctx.createOscillator();
+        const g = ctx.createGain();
+        o.type = "triangle";
+        o.frequency.setValueAtTime(freq, now + i * 0.12);
+        g.gain.setValueAtTime(0.22, now + i * 0.12);
+        g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.12 + 0.45);
+        o.connect(g); g.connect(ctx.destination);
+        o.start(now + i * 0.12); o.stop(now + i * 0.12 + 0.45);
+      });
+    }
+  } catch {}
+}
+
+function syncHostAudioForPhase(d) {
+  if (!d) return;
+  const ph = d.phase;
+  const qIdx = d.currentQuestionIndex;
+
+  if (ph === "lobby") {
+    if (hostLastAudioPhase !== "lobby") {
+      hostLastAudioPhase = "lobby";
+      hostLastAudioQIdx = -1;
+      playHostBgMusic("lobi", 1);
+    }
+    return;
+  }
+
+  if (ph === "question") {
+    if (hostLastAudioPhase !== "question" || hostLastAudioQIdx !== qIdx) {
+      hostLastAudioPhase = "question";
+      hostLastAudioQIdx = qIdx;
+      const isFinal = qIdx >= Math.max(0, (d.totalQuestions || 0) - 3);
+      playHostBgMusic(isFinal ? "final" : "yarisma", 1);
+    }
+    return;
+  }
+
+  if (ph === "reveal") {
+    if (hostLastAudioPhase !== "reveal" || hostLastAudioQIdx !== qIdx) {
+      hostLastAudioPhase = "reveal";
+      hostLastAudioQIdx = qIdx;
+      playHostSfx("reveal");
+      const isFinal = qIdx >= Math.max(0, (d.totalQuestions || 0) - 3);
+      playHostBgMusic(isFinal ? "final" : "yarisma", getHostVolumeMultiplier("reveal"));
+    }
+    return;
+  }
+
+  if (ph === "leaderboard") {
+    if (hostLastAudioPhase !== "leaderboard") {
+      hostLastAudioPhase = "leaderboard";
+      playHostSfx("leaderboard");
+      if (hostDesiredTrack) playHostBgMusic(hostDesiredTrack, getHostVolumeMultiplier("leaderboard"));
+    }
+    return;
+  }
+
+  if (ph === "podium") {
+    if (hostLastAudioPhase !== "podium") {
+      hostLastAudioPhase = "podium";
+      stopHostBgMusic(true);
+      playHostSfx("podium");
+    }
+  }
+}
+
+function bindAdminNavAudioCleanup() {
+  if (hostNavCleanupBound) return;
+  const nav = document.getElementById("admin-nav");
+  if (!nav) return;
+  hostNavCleanupBound = true;
+  nav.addEventListener("click", (e) => {
+    const btn = e.target.closest?.("[data-section]");
+    if (btn && btn.dataset.section !== "livequiz") {
+      stopHostListeners();
+    }
+  });
+}
 
 
 const TR_OFFSET_MS = 3 * 60 * 60 * 1000;
@@ -37,6 +219,9 @@ function stopHostListeners() {
   if (unsubRoom) { try { unsubRoom(); } catch {} unsubRoom = null; }
   if (unsubPlayers) { try { unsubPlayers(); } catch {} unsubPlayers = null; }
   if (hostTimerInterval) { clearInterval(hostTimerInterval); hostTimerInterval = null; }
+  stopHostBgMusic(true);
+  hostLastAudioPhase = "";
+  hostLastAudioQIdx = -99;
 }
 
 async function fetchLiveQuizzes() {
@@ -383,6 +568,8 @@ function renderCreateTab(container, root) {
 async function startLiveRoom(quizId, root) {
   const quiz = liveQuizzes.find((q) => q.id === quizId);
   if (!quiz || !quiz.questions?.length) { showToast("Bu yarışmada soru yok.", "warn"); return; }
+  unlockHostAudio();
+  bindAdminNavAudioCleanup();
 
   const roomCode = String(Math.floor(100000 + Math.random() * 900000));
   setLoading(true, "Canlı yarışma odası açılıyor...");
@@ -416,6 +603,7 @@ function attachHostListeners(roomCode, root) {
   unsubRoom = onSnapshot(doc(db, "liveRooms", roomCode), (snap) => {
     if (!snap.exists()) return;
     hostRoomData = snap.data();
+    syncHostAudioForPhase(hostRoomData);
     renderHostControlView(root);
     manageHostQuestionTimer();
   });
@@ -445,6 +633,7 @@ function manageHostQuestionTimer() {
   const now = trNowMs();
   const started = rawStarted > 0 && rawStarted <= now + 5000 ? rawStarted : now;
 
+  let lastHostTickSec = -1;
   const updateTimerEl = () => {
     const elapsed = Math.max(0, Math.floor((trNowMs() - started) / 1000));
     const left = Math.max(0, limit - elapsed);
@@ -452,6 +641,10 @@ function manageHostQuestionTimer() {
     if (el) el.textContent = String(left);
     const clk = document.getElementById("host-tr-clock");
     if (clk) clk.textContent = `TR ${formatTrTime(trNowMs())}`;
+    if (left > 0 && left <= 5 && left !== lastHostTickSec) {
+      lastHostTickSec = left;
+      playHostSfx("tick");
+    }
     return left;
   };
 
@@ -484,6 +677,7 @@ async function showLeaderboardPhase() {
 
 async function pushNextQuestion() {
   if (!hostRoomCode || !hostRoomData) return;
+  unlockHostAudio();
   const nextIdx = (hostRoomData.currentQuestionIndex ?? -1) + 1;
   if (nextIdx >= hostRoomData.totalQuestions) {
     await updateDoc(doc(db, "liveRooms", hostRoomCode), { phase: "podium" });
@@ -527,7 +721,11 @@ function renderHostControlView(root) {
             <button id="btn-copy-room" type="button" class="px-3 py-2 rounded-xl bg-amber-400 text-amber-950 font-black text-xs">📋 Kodu Kopyala</button>
           </div>
         </div>
-        <div class="flex items-center gap-3">
+        <div class="flex flex-wrap items-center gap-2.5">
+          <div class="flex items-center gap-2 px-3 py-2 rounded-xl bg-white/15 border border-white/20">
+            <button id="btn-host-sound" type="button" class="text-xs font-black text-white whitespace-nowrap">${hostSoundEnabled ? "🔊 Müzik: Açık" : "🔇 Müzik: Kapalı"}</button>
+            <input id="inp-host-vol" type="range" min="0" max="100" value="${Math.round(hostVolume * 100)}" title="Ses Seviyesi" class="w-16 accent-amber-400 cursor-pointer" />
+          </div>
           <div class="px-4 py-2 rounded-2xl bg-white/15 text-center">
             <div class="text-2xl font-black">${hostPlayers.length}</div>
             <div class="text-[11px] font-bold text-teal-100">Oyuncu</div>
@@ -629,6 +827,27 @@ function renderHostControlView(root) {
   root.querySelector("#btn-copy-room")?.addEventListener("click", () => {
     navigator.clipboard?.writeText(d.roomCode);
     showToast(`Oda kodu kopyalandı: ${d.roomCode}`);
+  });
+  root.querySelector("#btn-host-sound")?.addEventListener("click", () => {
+    hostSoundEnabled = !hostSoundEnabled;
+    const btn = root.querySelector("#btn-host-sound");
+    if (btn) btn.textContent = hostSoundEnabled ? "🔊 Müzik: Açık" : "🔇 Müzik: Kapalı";
+    if (!hostSoundEnabled) {
+      stopHostBgMusic(false);
+    } else {
+      unlockHostAudio();
+      if (hostDesiredTrack) {
+        playHostBgMusic(hostDesiredTrack, getHostVolumeMultiplier(hostRoomData?.phase));
+      } else if (hostRoomData?.phase === "lobby") {
+        playHostBgMusic("lobi", 1);
+      }
+    }
+  });
+  root.querySelector("#inp-host-vol")?.addEventListener("input", (e) => {
+    hostVolume = Math.max(0, Math.min(1, Number(e.target.value) / 100));
+    if (hostBgAudio) {
+      hostBgAudio.volume = Math.max(0, Math.min(1, hostVolume * getHostVolumeMultiplier(hostRoomData?.phase)));
+    }
   });
   root.querySelector("#btn-close-room")?.addEventListener("click", async () => {
     if (!confirm("Canlı odayı kapatmak istiyor musunuz?")) return;
