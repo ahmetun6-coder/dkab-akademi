@@ -13,7 +13,7 @@ import { renderWeeklyBriefModule } from "./mod-weekly-brief.js";
 
 export const FIREBASE_CONFIG = window.DKAB_FIREBASE_CONFIG || { apiKey: "BURAYA_API_KEY", projectId: "BURAYA_PROJECT_ID" };
 export const CLASSES = Array.isArray(window.DKAB_CLASSES) && window.DKAB_CLASSES.length ? window.DKAB_CLASSES : ["5/A", "5/B", "5/C", "5/D"];
-export const PLATFORM_TITLE = window.DKAB_PLATFORM_TITLE || "DKAB Akademi – 5. Sınıf Ölçme ve Değerlendirme";
+export const PLATFORM_TITLE = window.DKAB_PLATFORM_TITLE || "DKAB Akademi – Etkileşimli Ölçme ve Değerlendirme";
 export const BLOOM_ORDER = ["Hatırlama", "Anlama", "Uygulama", "Analiz", "Değerlendirme", "Yaratma"];
 
 export const isFirebaseConfigured = Boolean(
@@ -479,6 +479,16 @@ async function saveClassesToCloud() {
   });
 }
 
+export function getGradeFromClass(cls) {
+  const m = String(cls || "").match(/^(\d+)/);
+  return m ? m[1] : "Diğer";
+}
+
+export function getGradesFromClasses() {
+  const set = new Set(CLASSES.map((c) => getGradeFromClass(c)));
+  return [...set].sort((a, b) => (parseInt(a, 10) || 99) - (parseInt(b, 10) || 99));
+}
+
 function mountClassManagerCard(root) {
   const existing = root.querySelector("#class-manager-card");
   if (existing) existing.remove();
@@ -490,12 +500,28 @@ function mountClassManagerCard(root) {
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
         <h3 class="text-base sm:text-lg font-black text-slate-900">🏫 Sınıf / Şube Yönetimi</h3>
-        <p class="text-xs text-slate-500 font-semibold">Buradan yeni sınıf ekleyebilir veya kullanmadığınız şubeleri silebilirsiniz. Değişiklikler tüm sekmelere anında yansır.</p>
+        <p class="text-xs text-slate-500 font-semibold">Önce sınıf düzeyini (4–8), sonra şubeyi (A–H) seçerek ekleyin. Değişiklikler tüm sekmelere anında yansır.</p>
       </div>
     </div>
-    <form id="cls-mgr-add-form" class="flex flex-wrap gap-2">
-      <input id="cls-mgr-input" type="text" required maxlength="24" placeholder="Yeni sınıf adı (örn: 4/A, 6/B, Özel Eğitim)..."
-        class="flex-1 min-w-[200px] px-3.5 py-2 rounded-xl border-2 border-slate-200 text-sm font-bold focus:border-teal-600 focus:outline-none" />
+    <form id="cls-mgr-add-form" class="flex flex-wrap items-center gap-2">
+      <select id="cls-mgr-grade" class="px-3.5 py-2 rounded-xl border-2 border-slate-200 bg-white text-sm font-black text-slate-800 focus:border-teal-600 focus:outline-none">
+        <option value="4">4. Sınıf</option>
+        <option value="5" selected>5. Sınıf</option>
+        <option value="6">6. Sınıf</option>
+        <option value="7">7. Sınıf</option>
+        <option value="8">8. Sınıf</option>
+      </select>
+      <select id="cls-mgr-branch" class="px-3.5 py-2 rounded-xl border-2 border-slate-200 bg-white text-sm font-black text-slate-800 focus:border-teal-600 focus:outline-none">
+        <option value="A">A Şubesi</option>
+        <option value="B">B Şubesi</option>
+        <option value="C">C Şubesi</option>
+        <option value="D">D Şubesi</option>
+        <option value="E">E Şubesi</option>
+        <option value="F">F Şubesi</option>
+        <option value="G">G Şubesi</option>
+        <option value="H">H Şubesi</option>
+        <option value="Özel Eğitim">Özel Eğitim</option>
+      </select>
       <button type="submit" class="px-5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-black text-xs sm:text-sm shadow-xs">➕ Sınıf Ekle</button>
     </form>
     <div class="flex flex-wrap gap-2 pt-1">
@@ -516,9 +542,9 @@ function mountClassManagerCard(root) {
 
   card.querySelector("#cls-mgr-add-form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const inp = card.querySelector("#cls-mgr-input");
-    const raw = inp.value.trim().replace(/\s+/g, " ");
-    if (!raw) return;
+    const grade = card.querySelector("#cls-mgr-grade").value;
+    const branch = card.querySelector("#cls-mgr-branch").value;
+    const raw = `${grade}/${branch}`;
     if (CLASSES.some((c) => c.toLowerCase() === raw.toLowerCase())) {
       showToast(`"${raw}" sınıfı zaten listede var.`, "warn");
       return;
@@ -526,11 +552,13 @@ function mountClassManagerCard(root) {
     setLoading(true, "Yeni sınıf ekleniyor...");
     try {
       CLASSES.push(raw);
+      CLASSES.sort((a, b) => a.localeCompare(b, "tr", { numeric: true }));
       await saveClassesToCloud();
       showToast(`"${raw}" sınıfı eklendi.`);
       renderActiveSection();
     } catch (err) {
-      CLASSES.pop();
+      const i = CLASSES.indexOf(raw);
+      if (i > -1) CLASSES.splice(i, 1);
       showToast("Sınıf eklenemedi: " + err.message, "err");
     } finally {
       setLoading(false);

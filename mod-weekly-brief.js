@@ -1,6 +1,6 @@
 import {
   adminState, CLASSES, db, doc, setDoc, deleteDoc, serverTimestamp,
-  loadAllAdminData, escapeHtml, setLoading, showToast
+  loadAllAdminData, escapeHtml, setLoading, showToast, getGradeFromClass, getGradesFromClasses
 } from "./admin-core.js";
 
 const SAMPLE_WEEK_1 = {
@@ -107,6 +107,13 @@ export function renderWeeklyBriefModule(root) {
         <div class="space-y-3">
           <div>
             <div class="text-xs font-black text-slate-700 mb-1.5">Hangi Sınıflarda Görünsün?</div>
+            <div class="flex flex-wrap gap-1.5 mb-2">
+              ${getGradesFromClasses().map((g) => `
+                <button type="button" data-wb-quick-grade="${escapeHtml(g)}" class="px-2.5 py-1 rounded-lg bg-teal-100 hover:bg-teal-200 text-teal-900 font-black text-[11px]">🎯 Sadece ${escapeHtml(g)}. Sınıflar</button>
+              `).join("")}
+              <button type="button" data-wb-quick-grade="ALL" class="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-[11px]">Tümünü Seç</button>
+              <button type="button" data-wb-quick-grade="NONE" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px]">Temizle</button>
+            </div>
             <div class="flex flex-wrap gap-2">
               ${CLASSES.map((c) => `
                 <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-extrabold cursor-pointer">
@@ -173,6 +180,15 @@ export function renderWeeklyBriefModule(root) {
       if (reasonInp) reasonInp.value = s.reason || "";
     });
   }
+
+  root.querySelectorAll("[data-wb-quick-grade]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const g = btn.dataset.wbQuickGrade;
+      root.querySelectorAll(".wb-cls-chk").forEach((chk) => {
+        chk.checked = g === "ALL" ? true : g === "NONE" ? false : getGradeFromClass(chk.value) === g;
+      });
+    });
+  });
 
   root.querySelector("#btn-load-sample-w1").addEventListener("click", () => {
     fillForm(SAMPLE_WEEK_1);

@@ -1,7 +1,7 @@
 import {
   adminState, CLASSES, PLATFORM_TITLE, db, doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp,
   provisionStudentAuthAccount, loadAllAdminData, openStudentDetailModal,
-  escapeHtml, normalizeCode, classToSlug, setLoading, showToast, downloadCsv, triggerPrintHtml
+  escapeHtml, normalizeCode, classToSlug, setLoading, showToast, downloadCsv, triggerPrintHtml, getGradeFromClass
 } from "./admin-core.js";
 
 let parsedBulkList = [];
@@ -238,7 +238,7 @@ export function renderStudentsModule(root) {
 
     setLoading(true, `0 / ${parsedBulkList.length} öğrenci oluşturuluyor...`);
     try {
-      await setDoc(doc(db, "classes", classSlug), { id: classSlug, name: classId, grade: 5, updatedAt: serverTimestamp() }, { merge: true });
+      await setDoc(doc(db, "classes", classSlug), { id: classSlug, name: classId, grade: parseInt(getGradeFromClass(classId), 10) || 5, updatedAt: serverTimestamp() }, { merge: true });
 
       for (let i = 0; i < parsedBulkList.length; i++) {
         const item = parsedBulkList[i];
@@ -285,7 +285,7 @@ export function renderStudentsModule(root) {
     const normCode = normalizeCode(accessCode);
     setLoading(true, `${fullName} kaydediliyor...`);
     try {
-      await setDoc(doc(db, "classes", classToSlug(classId)), { id: classToSlug(classId), name: classId, grade: 5, updatedAt: serverTimestamp() }, { merge: true });
+      await setDoc(doc(db, "classes", classToSlug(classId)), { id: classToSlug(classId), name: classId, grade: parseInt(getGradeFromClass(classId), 10) || 5, updatedAt: serverTimestamp() }, { merge: true });
       const { uid } = await provisionStudentAuthAccount(normCode);
       await setDoc(doc(db, "students", uid), { fullName, schoolNo, classId, accessCode, active: true, createdAt: serverTimestamp() });
       await setDoc(doc(db, "users", uid), { role: "student", classId, fullName, createdAt: serverTimestamp() });

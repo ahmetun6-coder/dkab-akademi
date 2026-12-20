@@ -1,6 +1,6 @@
 import {
   adminState, CLASSES, BLOOM_ORDER, db, doc, setDoc, updateDoc, serverTimestamp,
-  loadAllAdminData, openModal, escapeHtml, classToSlug, setLoading, showToast
+  loadAllAdminData, openModal, escapeHtml, classToSlug, setLoading, showToast, getGradeFromClass, getGradesFromClasses
 } from "./admin-core.js";
 
 let stagedPack = null;
@@ -50,6 +50,13 @@ export function renderTestsModule(root) {
         <div id="test-preview-summary"></div>
         <div class="space-y-2">
           <div class="text-xs font-black text-slate-700">Bu test hangi sınıflara açılsın?</div>
+          <div class="flex flex-wrap gap-1.5">
+            ${getGradesFromClasses().map((g) => `
+              <button type="button" data-quick-grade="${escapeHtml(g)}" class="px-2.5 py-1 rounded-lg bg-teal-100 hover:bg-teal-200 text-teal-900 font-black text-[11px]">🎯 Sadece ${escapeHtml(g)}. Sınıflar</button>
+            `).join("")}
+            <button type="button" data-quick-grade="ALL" class="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-[11px]">Tümünü Seç</button>
+            <button type="button" data-quick-grade="NONE" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px]">Temizle</button>
+          </div>
           <div id="test-assign-classes" class="flex flex-wrap gap-2">
             ${CLASSES.map((c) => `
               <label class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-white border-2 border-slate-200 cursor-pointer font-extrabold text-xs">
@@ -156,6 +163,15 @@ export function renderTestsModule(root) {
     } catch (err) {
       showToast("JSON hatası: " + err.message, "err");
     }
+  });
+
+  root.querySelectorAll("[data-quick-grade]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const g = btn.dataset.quickGrade;
+      root.querySelectorAll(".pub-cls-chk").forEach((chk) => {
+        chk.checked = g === "ALL" ? true : g === "NONE" ? false : getGradeFromClass(chk.value) === g;
+      });
+    });
   });
 
   root.querySelector("#btn-cancel-stage").addEventListener("click", () => {

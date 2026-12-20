@@ -16,10 +16,10 @@ window.DKAB_FIREBASE_CONFIG = {
 };
 
 // Sınıflar (Hem öğrenci giriş ekranında hem öğretmen panelinde otomatik görünür)
-window.DKAB_CLASSES = ["5/A", "5/B", "5/C", "5/D"];
+window.DKAB_CLASSES = ["4/A", "4/B", "4/C", "4/D", "5/A", "5/B", "5/C", "5/D"];
 
 // Dersler (Gelecekte farklı dersler eklenmek istenirse hazır yapı)
 window.DKAB_COURSES = ["DKAB"];
 
 // Kurum / Platform Başlığı (Belge ve Raporlarda görünür)
-window.DKAB_PLATFORM_TITLE = "DKAB Akademi – 5. Sınıf Ölçme ve Değerlendirme";
+window.DKAB_PLATFORM_TITLE = "DKAB Akademi – Etkileşimli Ölçme ve Değerlendirme";
