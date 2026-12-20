@@ -1,0 +1,737 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DKAB Akademi – Canlı Yarışma Odası</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Nunito', system-ui, sans-serif; background: #0f172a; color: #f8fafc; -webkit-tap-highlight-color: transparent; }
+    .arena-bg {
+      background: radial-gradient(circle at top, #1e1b4b 0%, #0f172a 70%);
+    }
+    @keyframes popIn { 0% { transform: scale(0.9); opacity: 0; } 70% { transform: scale(1.03); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+    .animate-pop { animation: popIn 0.3s ease-out both; }
+    @keyframes floatY { 0%, 100% { transform: translateY(0); } 50% { transform: translateY(-6px); } }
+    .animate-float { animation: floatY 2.2s ease-in-out infinite; }
+    .opt-btn { transition: transform 0.12s ease, opacity 0.2s ease; }
+    .opt-btn:active { transform: scale(0.97); }
+  </style>
+  <script src="firebase-config.js"></script>
+</head>
+<body class="min-h-screen arena-bg flex flex-col">
+
+  <!-- TOP BAR -->
+  <header class="sticky top-0 z-30 bg-slate-900/90 backdrop-blur border-b border-white/10 px-4 py-3">
+    <div class="max-w-4xl mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2.5 min-w-0">
+        <a href="index.html" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-extrabold text-white transition">← Panele Dön</a>
+        <div class="truncate">
+          <div class="font-black text-sm sm:text-base text-amber-300 truncate">🏆 DKAB Canlı Arena</div>
+          <div id="hdr-stu" class="text-[11px] font-bold text-slate-300 truncate">Oturum kontrol ediliyor...</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="btn-sound-toggle" type="button" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-extrabold text-white border border-white/15">🔊 Müzik: Açık</button>
+      </div>
+    </div>
+  </header>
+
+  <main class="flex-1 max-w-4xl w-full mx-auto p-4 sm:p-6 flex flex-col justify-center">
+
+    <!-- VIEW 1: JOIN ROOM OR SOLO PRACTICE -->
+    <section id="v-home" class="space-y-6 animate-pop">
+      <div class="bg-white/10 backdrop-blur border border-white/15 rounded-3xl p-6 sm:p-7 space-y-5 shadow-2xl">
+        <div class="text-center space-y-1">
+          <div class="text-4xl">🚀</div>
+          <h1 class="text-2xl sm:text-3xl font-black text-white">Canlı Yarışmaya Katıl</h1>
+          <p class="text-xs sm:text-sm text-slate-300 font-semibold">Avatarını seç, öğretmeninin verdiği 6 haneli oda kodunu gir ve yarışmaya başla!</p>
+        </div>
+
+        <div class="space-y-2">
+          <div class="text-xs font-extrabold text-teal-300 text-center">Avatarını Seç:</div>
+          <div id="avatar-picker" class="flex flex-wrap justify-center gap-2"></div>
+        </div>
+
+        <form id="join-form" class="max-w-sm mx-auto space-y-3">
+          <input id="inp-room-code" type="text" inputmode="numeric" maxlength="6" required placeholder="6 Haneli Oda Kodu (örn: 482910)"
+            class="w-full px-4 py-3.5 rounded-2xl bg-slate-900/80 border-2 border-teal-400/50 focus:border-amber-400 focus:outline-none text-center text-2xl font-black tracking-widest text-white" />
+          <div id="join-err" class="hidden text-xs font-bold text-rose-300 text-center bg-rose-950/60 p-2.5 rounded-xl border border-rose-500/40"></div>
+          <button type="submit" class="w-full py-3.5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:from-amber-300 hover:to-orange-400 text-slate-950 font-black text-base shadow-lg transition">🎯 Odaya Katıl</button>
+        </form>
+      </div>
+
+      <!-- SOLO PRACTICE LIST -->
+      <div class="bg-white/5 border border-white/10 rounded-3xl p-5 sm:p-6 space-y-3">
+        <div class="flex items-center justify-between">
+          <h2 class="font-black text-base sm:text-lg text-white">🎮 Bireysel Tekrar Yarışmaları</h2>
+          <span class="text-[11px] font-bold text-slate-400">İstediğin zaman tek başına oyna</span>
+        </div>
+        <div id="solo-list" class="grid grid-cols-1 sm:grid-cols-2 gap-3 text-sm">
+          <div class="text-xs text-slate-400 font-bold">Yükleniyor...</div>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 2: LOBBY -->
+    <section id="v-lobby" class="hidden text-center space-y-6 animate-pop">
+      <div class="bg-white/10 border border-white/15 rounded-3xl p-7 space-y-4">
+        <div id="lobby-avatar" class="text-6xl animate-float">🦁</div>
+        <h2 id="lobby-title" class="text-2xl sm:text-3xl font-black text-amber-300">Yarışma Lobisi</h2>
+        <p class="text-sm text-slate-200 font-bold">Odaya katıldın! Öğretmenin yarışmayı başlattığı an ilk soru ekrana gelecek.</p>
+        <div class="inline-flex items-center gap-2 px-4 py-2 rounded-2xl bg-teal-500/20 border border-teal-400/30 text-teal-200 text-xs font-black">
+          <span>👥 Lobideki Oyuncu Sayısı:</span>
+          <span id="lobby-count" class="text-base text-white">1</span>
+        </div>
+        <div id="lobby-players" class="flex flex-wrap justify-center gap-2 pt-2"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: QUESTION & REVEAL -->
+    <section id="v-question" class="hidden space-y-4 animate-pop">
+      <!-- Motivation / Comeback Banner -->
+      <div id="motivation-banner" class="hidden p-3.5 rounded-2xl bg-gradient-to-r from-indigo-600/90 to-purple-600/90 border border-white/20 text-center text-xs sm:text-sm font-black text-white shadow-lg"></div>
+
+      <!-- Top HUD -->
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-white/10 rounded-2xl p-3.5 border border-white/15">
+        <div class="flex items-center gap-2">
+          <span id="q-num-badge" class="px-3 py-1 rounded-xl bg-teal-600 text-white font-black text-xs">Soru 1/10</span>
+          <span id="q-final-badge" class="hidden px-3 py-1 rounded-xl bg-amber-400 text-amber-950 font-black text-xs">🔥 FİNAL ETABI 2X</span>
+          <span id="q-streak-badge" class="hidden px-2.5 py-1 rounded-xl bg-orange-500/30 border border-orange-400 text-orange-200 font-black text-xs">🔥 Seri: 0</span>
+        </div>
+        <div class="flex items-center gap-3">
+          <span class="text-xs font-black text-amber-300">⭐ <span id="my-score-hud">0</span> Puan</span>
+          <span id="q-timer-box" class="px-3.5 py-1 rounded-xl bg-rose-600 text-white font-black text-base">⏱ <span id="q-timer">20</span></span>
+        </div>
+      </div>
+
+      <!-- Jokers -->
+      <div id="jokers-bar" class="flex flex-wrap justify-center gap-2">
+        <button type="button" id="jk-5050" class="px-3.5 py-2 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-35 text-white font-black text-xs shadow">✂️ %50 Eleme</button>
+        <button type="button" id="jk-2x" class="px-3.5 py-2 rounded-xl bg-amber-500 hover:bg-amber-400 disabled:opacity-35 text-slate-950 font-black text-xs shadow">⚡ 2x Puan</button>
+        <button type="button" id="jk-shield" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white font-black text-xs shadow">🛡️ Seri Kalkanı</button>
+      </div>
+
+      <!-- Question Card -->
+      <div class="bg-white text-slate-900 rounded-3xl p-5 sm:p-7 shadow-2xl space-y-5">
+        <h2 id="q-stem-text" class="text-lg sm:text-2xl font-black leading-snug text-center"></h2>
+        <div id="q-options-grid" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+        <div id="q-feedback-box" class="hidden p-4 rounded-2xl text-center font-black text-sm sm:text-base"></div>
+        <div id="solo-next-wrap" class="hidden text-center pt-2">
+          <button id="btn-solo-next" type="button" class="px-6 py-3 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white font-black text-sm shadow">Sonraki Soru →</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- VIEW 4: LEADERBOARD / PARKUR -->
+    <section id="v-leaderboard" class="hidden space-y-4 animate-pop">
+      <div class="bg-white/10 border border-white/15 rounded-3xl p-5 sm:p-6 space-y-4">
+        <div class="text-center">
+          <h2 class="text-2xl font-black text-amber-300">🏁 Canlı Parkur & Sıralama</h2>
+          <p id="lb-my-rank" class="text-xs sm:text-sm text-teal-200 font-bold mt-1"></p>
+        </div>
+        <div id="lb-track-list" class="space-y-2.5"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 5: PODIUM -->
+    <section id="v-podium" class="hidden text-center space-y-6 animate-pop">
+      <div class="bg-white/10 border border-amber-400/40 rounded-3xl p-6 sm:p-8 space-y-6 shadow-2xl">
+        <div class="text-5xl">🏆🎉🏆</div>
+        <h2 class="text-3xl font-black text-amber-300">YARIŞMA TAMAMLANDI!</h2>
+        <div id="podium-top3" class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end pt-2"></div>
+        <div id="podium-my-summary" class="p-4 rounded-2xl bg-white/10 font-black text-sm text-teal-200"></div>
+        <div class="flex justify-center gap-3">
+          <button id="btn-podium-home" type="button" class="px-6 py-3 rounded-2xl bg-amber-400 text-slate-950 font-black text-sm shadow">Yeni Yarışma / Ana Ekran</button>
+          <a href="index.html" class="px-6 py-3 rounded-2xl bg-white/15 text-white font-black text-sm">Panele Dön</a>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc, collection, getDocs, onSnapshot } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+    const FIREBASE_CONFIG = window.DKAB_FIREBASE_CONFIG || {};
+    const app = initializeApp(FIREBASE_CONFIG);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const $ = (id) => document.getElementById(id);
+
+    const AVATARS = ["🦁", "🦊", "🚀", "🌟", "🦉", "🐬", "🐼", "🦄", "⚡", "🎯"];
+    const MOTIVATION_MSGS = [
+      "💪 Harika gidiyorsun! Bir seri yakalarsan zirveye fırlarsın!",
+      "🌟 Pes etmek yok! Son 3 soru Final Etabı (2x Puan), her şey değişebilir!",
+      "🔥 Odaklan! 3 doğru üst üste yaparsan +500 Geri Dönüş Bonusu senin!",
+      "🚀 Şampiyonlar geriden gelip kazanır, şimdi senin sıran!"
+    ];
+
+    let student = null;
+    let selectedAvatar = AVATARS[0];
+    let soundEnabled = true;
+
+    // Audio Manager (Suno AI mp3 + Web Audio SFX)
+    let bgAudio = null;
+    let currentTrack = "";
+    let audioCtx = null;
+
+    function getAudioCtx() {
+      if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+      if (audioCtx.state === "suspended") audioCtx.resume();
+      return audioCtx;
+    }
+
+    function playBgMusic(trackName) {
+      if (!soundEnabled) return;
+      if (currentTrack === trackName && bgAudio && !bgAudio.paused) return;
+      stopBgMusic();
+      currentTrack = trackName;
+      try {
+        bgAudio = new Audio(`audio/${trackName}.mp3`);
+        bgAudio.loop = true;
+        bgAudio.volume = 0.35;
+        bgAudio.play().catch(() => {}); // Silently ignore if audio file not uploaded yet
+      } catch {}
+    }
+
+    function stopBgMusic() {
+      if (bgAudio) { try { bgAudio.pause(); bgAudio.currentTime = 0; } catch {} bgAudio = null; }
+      currentTrack = "";
+    }
+
+    function playSfx(type) {
+      if (!soundEnabled) return;
+      try {
+        const ctx = getAudioCtx();
+        const now = ctx.currentTime;
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+        osc.connect(gain); gain.connect(ctx.destination);
+
+        if (type === "correct") {
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(523.25, now);
+          osc.frequency.setValueAtTime(659.25, now + 0.09);
+          osc.frequency.setValueAtTime(783.99, now + 0.18);
+          gain.gain.setValueAtTime(0.2, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.42);
+          osc.start(now); osc.stop(now + 0.42);
+        } else if (type === "wrong") {
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(240, now);
+          osc.frequency.linearRampToValueAtTime(140, now + 0.3);
+          gain.gain.setValueAtTime(0.16, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.32);
+          osc.start(now); osc.stop(now + 0.32);
+        } else if (type === "reveal") {
+          osc.type = "sine";
+          osc.frequency.setValueAtTime(440, now);
+          osc.frequency.exponentialRampToValueAtTime(880, now + 0.18);
+          gain.gain.setValueAtTime(0.18, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.25);
+          osc.start(now); osc.stop(now + 0.25);
+        } else if (type === "leaderboard") {
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(330, now);
+          osc.frequency.setValueAtTime(440, now + 0.1);
+          osc.frequency.setValueAtTime(554.37, now + 0.2);
+          osc.frequency.setValueAtTime(659.25, now + 0.3);
+          gain.gain.setValueAtTime(0.18, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.5);
+          osc.start(now); osc.stop(now + 0.5);
+        } else if (type === "tick") {
+          osc.type = "square";
+          osc.frequency.setValueAtTime(880, now);
+          gain.gain.setValueAtTime(0.07, now);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+          osc.start(now); osc.stop(now + 0.06);
+        } else if (type === "podium") {
+          [523, 659, 784, 1046].forEach((freq, i) => {
+            const o = ctx.createOscillator();
+            const g = ctx.createGain();
+            o.type = "triangle";
+            o.frequency.setValueAtTime(freq, now + i * 0.12);
+            g.gain.setValueAtTime(0.2, now + i * 0.12);
+            g.gain.exponentialRampToValueAtTime(0.001, now + i * 0.12 + 0.45);
+            o.connect(g); g.connect(ctx.destination);
+            o.start(now + i * 0.12); o.stop(now + i * 0.12 + 0.45);
+          });
+        }
+      } catch {}
+    }
+
+    $("btn-sound-toggle").addEventListener("click", () => {
+      soundEnabled = !soundEnabled;
+      $("btn-sound-toggle").textContent = soundEnabled ? "🔊 Müzik: Açık" : "🔇 Müzik: Kapalı";
+      if (!soundEnabled) stopBgMusic();
+    });
+
+    function showView(id) {
+      ["v-home", "v-lobby", "v-question", "v-leaderboard", "v-podium"].forEach((v) => $(v).classList.toggle("hidden", v !== id));
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    }
+
+    // Render Avatar Picker
+    function renderAvatars() {
+      $("avatar-picker").innerHTML = AVATARS.map((av) => `
+        <button type="button" data-av="${av}" class="w-11 h-11 rounded-2xl text-2xl flex items-center justify-center border-2 transition ${av === selectedAvatar ? "bg-amber-400/25 border-amber-400 scale-110" : "bg-white/5 border-white/10 hover:bg-white/15"}">${av}</button>
+      `).join("");
+      $("avatar-picker").querySelectorAll("[data-av]").forEach((b) => {
+        b.addEventListener("click", () => { selectedAvatar = b.dataset.av; renderAvatars(); });
+      });
+    }
+    renderAvatars();
+
+    // Auth check
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        $("hdr-stu").textContent = "Önce öğrenci ekranından giriş yapmalısın.";
+        return;
+      }
+      const snap = await getDoc(doc(db, "students", user.uid));
+      if (snap.exists()) {
+        student = { uid: user.uid, ...snap.data() };
+        $("hdr-stu").textContent = `${student.fullName} • ${student.classId}`;
+        loadSoloQuizzes();
+      }
+    });
+
+    async function loadSoloQuizzes() {
+      try {
+        const snap = await getDocs(collection(db, "liveQuizzes"));
+        const list = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
+          .filter((q) => !q.liveOnly && (!q.assignedClasses?.length || q.assignedClasses.includes(student.classId)));
+        if (!list.length) {
+          $("solo-list").innerHTML = `<div class="col-span-full text-xs text-slate-400 font-bold">Şu an bireysel tekrara açık yarışma yok.</div>`;
+          return;
+        }
+        $("solo-list").innerHTML = list.map((q) => `
+          <div class="p-4 rounded-2xl bg-white/10 border border-white/10 flex items-center justify-between gap-3">
+            <div>
+              <div class="font-black text-white text-sm">${escapeHtml(q.title)}</div>
+              <div class="text-[11px] text-slate-300 font-bold">${(q.questions || []).length} Soru • ${q.timePerQuestion || 20} sn</div>
+            </div>
+            <button type="button" data-solo-id="${escapeHtml(q.id)}" class="px-3.5 py-2 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-black text-xs shrink-0">Oyna →</button>
+          </div>`).join("");
+        $("solo-list").querySelectorAll("[data-solo-id]").forEach((b) => {
+          b.addEventListener("click", () => startSoloQuiz(list.find((x) => x.id === b.dataset.soloId)));
+        });
+      } catch (err) {
+        $("solo-list").innerHTML = `<div class="text-xs text-slate-400">Bireysel liste alınamadı.</div>`;
+      }
+    }
+
+    // ========================================================================
+    // GAME STATE (LIVE & SOLO)
+    // ========================================================================
+    let mode = "live"; // "live" | "solo"
+    let roomCode = null;
+    let roomData = null;
+    let allPlayers = [];
+    let unsubRoom = null;
+    let unsubPlayers = null;
+    let timerInt = null;
+
+    let myScore = 0;
+    let myStreak = 0;
+    let myCorrectCount = 0;
+    let myAnswers = {};
+    let jokers = { fifty: true, double: true, shield: true };
+    let activeDouble = false;
+    let activeShield = false;
+    let eliminatedOpts = [];
+    let lastRenderedPhase = "";
+    let lastRenderedQIdx = -99;
+
+    function resetGameVars() {
+      myScore = 0; myStreak = 0; myCorrectCount = 0; myAnswers = {};
+      jokers = { fifty: true, double: true, shield: true };
+      activeDouble = false; activeShield = false; eliminatedOpts = [];
+      lastRenderedPhase = ""; lastRenderedQIdx = -99;
+      if (timerInt) { clearInterval(timerInt); timerInt = null; }
+      if (unsubRoom) { try { unsubRoom(); } catch {} unsubRoom = null; }
+      if (unsubPlayers) { try { unsubPlayers(); } catch {} unsubPlayers = null; }
+    }
+
+    // JOIN LIVE ROOM
+    $("join-form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      $("join-err").classList.add("hidden");
+      if (!student) { $("join-err").textContent = "Önce Ana Panelden giriş yapmalısın."; $("join-err").classList.remove("hidden"); return; }
+      const code = $("inp-room-code").value.trim();
+      if (code.length < 4) return;
+
+      try {
+        const rSnap = await getDoc(doc(db, "liveRooms", code));
+        if (!rSnap.exists() || rSnap.data().active === false) {
+          $("join-err").textContent = "Bu oda kodu bulunamadı veya yarışma sona erdi.";
+          $("join-err").classList.remove("hidden");
+          return;
+        }
+        resetGameVars();
+        mode = "live";
+        roomCode = code;
+        await setDoc(doc(db, "liveRooms", code, "players", student.uid), {
+          name: student.fullName,
+          classId: student.classId,
+          avatar: selectedAvatar,
+          score: 0,
+          streak: 0,
+          correctCount: 0,
+          answers: {},
+          joinedAt: Date.now()
+        });
+
+        playBgMusic("lobi");
+        $("lobby-avatar").textContent = selectedAvatar;
+        showView("v-lobby");
+
+        unsubRoom = onSnapshot(doc(db, "liveRooms", code), (s) => {
+          if (!s.exists()) return;
+          roomData = s.data();
+          handleRoomUpdate();
+        });
+
+        unsubPlayers = onSnapshot(collection(db, "liveRooms", code, "players"), (s) => {
+          allPlayers = s.docs.map((d) => ({ uid: d.id, ...d.data() })).sort((a, b) => (b.score || 0) - (a.score || 0));
+          $("lobby-count").textContent = String(allPlayers.length);
+          $("lobby-players").innerHTML = allPlayers.map((p) => `
+            <span class="px-3 py-1.5 rounded-xl bg-white/10 text-xs font-extrabold text-white">${escapeHtml(p.avatar || "🌟")} ${escapeHtml(p.name)}</span>
+          `).join("");
+          if (roomData?.phase === "leaderboard") renderLeaderboardView();
+          if (roomData?.phase === "podium") renderPodiumView();
+        });
+      } catch (err) {
+        $("join-err").textContent = "Bağlantı hatası: " + err.message;
+        $("join-err").classList.remove("hidden");
+      }
+    });
+
+    function handleRoomUpdate() {
+      if (!roomData) return;
+      const ph = roomData.phase;
+      const qIdx = roomData.currentQuestionIndex;
+      $("lobby-title").textContent = roomData.title || "Canlı Yarışma";
+
+      if (ph === "lobby") {
+        showView("v-lobby");
+        playBgMusic("lobi");
+        return;
+      }
+
+      if (ph === "question") {
+        if (lastRenderedPhase !== "question" || lastRenderedQIdx !== qIdx) {
+          lastRenderedPhase = "question";
+          lastRenderedQIdx = qIdx;
+          activeDouble = false; activeShield = false; eliminatedOpts = [];
+          const isFinal = qIdx >= Math.max(0, roomData.totalQuestions - 3);
+          playBgMusic(isFinal ? "final" : "yarisma");
+          renderQuestionUI(roomData.questions[qIdx], qIdx, roomData.totalQuestions, roomData.timePerQuestion, roomData.questionStartedAt, false);
+        }
+        return;
+      }
+
+      if (ph === "reveal") {
+        if (lastRenderedPhase !== "reveal" || lastRenderedQIdx !== qIdx) {
+          lastRenderedPhase = "reveal";
+          lastRenderedQIdx = qIdx;
+          if (timerInt) { clearInterval(timerInt); timerInt = null; }
+          playSfx("reveal");
+          renderQuestionUI(roomData.questions[qIdx], qIdx, roomData.totalQuestions, roomData.timePerQuestion, roomData.questionStartedAt, true);
+        }
+        return;
+      }
+
+      if (ph === "leaderboard") {
+        if (lastRenderedPhase !== "leaderboard") {
+          lastRenderedPhase = "leaderboard";
+          playSfx("leaderboard");
+        }
+        renderLeaderboardView();
+        showView("v-leaderboard");
+        return;
+      }
+
+      if (ph === "podium") {
+        if (lastRenderedPhase !== "podium") {
+          lastRenderedPhase = "podium";
+          stopBgMusic();
+          playSfx("podium");
+        }
+        renderPodiumView();
+        showView("v-podium");
+      }
+    }
+
+    function isStudentBehind() {
+      if (mode === "solo" || allPlayers.length < 3) return false;
+      const myRank = allPlayers.findIndex((p) => p.uid === student.uid);
+      return myRank >= Math.floor(allPlayers.length / 2);
+    }
+
+    function renderQuestionUI(q, qIdx, total, timeLimit, startedAt, isReveal) {
+      showView("v-question");
+      const isFinal = qIdx >= Math.max(0, total - 3);
+      $("q-num-badge").textContent = `Soru ${qIdx + 1} / ${total}`;
+      $("q-final-badge").classList.toggle("hidden", !isFinal);
+      $("my-score-hud").textContent = String(myScore);
+      $("q-streak-badge").classList.toggle("hidden", myStreak < 1);
+      $("q-streak-badge").textContent = `🔥 Seri: ${myStreak}`;
+      $("q-stem-text").textContent = q.stem;
+
+      // Motivation & Comeback Banner
+      const mot = $("motivation-banner");
+      const behind = isStudentBehind();
+      if (!isReveal && behind && myStreak === 2) {
+        mot.textContent = "🔥 GERİ DÖNÜŞ SERİSİ (2/3)! Bu soruyu da doğru bilirsen +500 Ekstra Puan kazanacaksın!";
+        mot.classList.remove("hidden");
+      } else if (!isReveal && behind) {
+        mot.textContent = MOTIVATION_MSGS[qIdx % MOTIVATION_MSGS.length];
+        mot.classList.remove("hidden");
+      } else {
+        mot.classList.add("hidden");
+      }
+
+      const myAns = myAnswers[String(qIdx)] || null;
+      const locked = Boolean(myAns) || isReveal;
+
+      // Jokers state
+      $("jk-5050").disabled = !jokers.fifty || locked;
+      $("jk-2x").disabled = !jokers.double || locked || activeDouble;
+      $("jk-shield").disabled = !jokers.shield || locked || activeShield;
+      $("jokers-bar").classList.toggle("hidden", isReveal);
+
+      const colors = {
+        A: "bg-rose-500 hover:bg-rose-600 text-white border-rose-600",
+        B: "bg-sky-500 hover:bg-sky-600 text-white border-sky-600",
+        C: "bg-amber-500 hover:bg-amber-600 text-white border-amber-600",
+        D: "bg-emerald-500 hover:bg-emerald-600 text-white border-emerald-600"
+      };
+
+      $("q-options-grid").innerHTML = ["A", "B", "C", "D"].map((l) => {
+        const isElim = eliminatedOpts.includes(l);
+        const isSelected = myAns?.option === l;
+        const isCorrect = q.correctOption === l;
+        let cls = colors[l];
+        if (isReveal) {
+          if (isCorrect) cls = "bg-emerald-600 text-white border-emerald-400 ring-4 ring-emerald-300 scale-[1.02]";
+          else if (isSelected) cls = "bg-rose-700 text-white border-rose-400 opacity-90";
+          else cls = "bg-slate-200 text-slate-400 border-slate-200 opacity-50";
+        } else if (isSelected) {
+          cls = "bg-indigo-700 text-white border-indigo-400 ring-4 ring-indigo-300";
+        } else if (isElim) {
+          cls = "bg-slate-100 text-slate-300 border-slate-200 opacity-30 pointer-events-none";
+        }
+        return `
+          <button type="button" data-opt="${l}" ${locked || isElim ? "disabled" : ""} class="opt-btn p-4 rounded-2xl border-2 text-left font-extrabold text-sm sm:text-base flex items-center gap-3 shadow-md ${cls}">
+            <span class="w-9 h-9 rounded-xl bg-black/20 flex items-center justify-center font-black shrink-0">${l}</span>
+            <span>${escapeHtml(q.options[l])}</span>
+          </button>`;
+      }).join("");
+
+      if (!locked) {
+        $("q-options-grid").querySelectorAll("[data-opt]").forEach((btn) => {
+          btn.addEventListener("click", () => submitAnswer(q, qIdx, total, btn.dataset.opt));
+        });
+      }
+
+      // Feedback box on reveal
+      const fb = $("q-feedback-box");
+      if (isReveal) {
+        fb.classList.remove("hidden");
+        if (!myAns) {
+          fb.className = "p-4 rounded-2xl text-center font-black text-sm bg-amber-100 text-amber-900";
+          fb.textContent = `⏰ Süre doldu! Doğru cevap: ${q.correctOption}`;
+        } else if (myAns.isCorrect) {
+          fb.className = "p-4 rounded-2xl text-center font-black text-sm bg-emerald-100 text-emerald-900";
+          fb.textContent = `✅ HARİKA! +${myAns.earned} Puan kazandın! ${myAns.bonusNote || ""}`;
+        } else {
+          fb.className = "p-4 rounded-2xl text-center font-black text-sm bg-rose-100 text-rose-900";
+          fb.textContent = `❌ Yanlış cevap. Doğru cevap: ${q.correctOption} ${myAns.shieldSaved ? "(🛡️ Kalkanın serini korudu!)" : ""}`;
+        }
+      } else if (myAns) {
+        fb.classList.remove("hidden");
+        fb.className = "p-3.5 rounded-2xl text-center font-black text-xs sm:text-sm bg-indigo-50 text-indigo-800";
+        fb.textContent = "✓ Cevabın alındı! Diğer oyuncular bekleniyor...";
+      } else {
+        fb.classList.add("hidden");
+      }
+
+      $("solo-next-wrap").classList.toggle("hidden", !(mode === "solo" && isReveal));
+
+      // Timer
+      if (timerInt) { clearInterval(timerInt); timerInt = null; }
+      if (!isReveal) {
+        timerInt = setInterval(() => {
+          const left = Math.max(0, timeLimit - Math.floor((Date.now() - startedAt) / 1000));
+          $("q-timer").textContent = String(left);
+          if (left > 0 && left <= 5) playSfx("tick");
+          if (left <= 0) {
+            clearInterval(timerInt); timerInt = null;
+            if (mode === "solo") {
+              playSfx("reveal");
+              renderQuestionUI(q, qIdx, total, timeLimit, startedAt, true);
+            }
+          }
+        }, 300);
+      } else {
+        $("q-timer").textContent = "0";
+      }
+    }
+
+    // JOKER HANDLERS
+    $("jk-5050").addEventListener("click", () => {
+      if (!jokers.fifty) return;
+      const q = mode === "live" ? roomData.questions[roomData.currentQuestionIndex] : soloQuiz.questions[soloIdx];
+      const wrongs = ["A", "B", "C", "D"].filter((l) => l !== q.correctOption).sort(() => Math.random() - 0.5);
+      eliminatedOpts = wrongs.slice(0, 2);
+      jokers.fifty = false;
+      if (mode === "live") renderQuestionUI(q, roomData.currentQuestionIndex, roomData.totalQuestions, roomData.timePerQuestion, roomData.questionStartedAt, false);
+      else renderQuestionUI(q, soloIdx, soloQuiz.questions.length, soloQuiz.timePerQuestion || 20, soloStartedAt, false);
+    });
+
+    $("jk-2x").addEventListener("click", () => {
+      if (!jokers.double) return;
+      jokers.double = false; activeDouble = true;
+      $("jk-2x").disabled = true;
+    });
+
+    $("jk-shield").addEventListener("click", () => {
+      if (!jokers.shield) return;
+      jokers.shield = false; activeShield = true;
+      $("jk-shield").disabled = true;
+    });
+
+    async function submitAnswer(q, qIdx, total, opt) {
+      const isCorrect = opt === q.correctOption;
+      const isFinal = qIdx >= Math.max(0, total - 3);
+      const behind = isStudentBehind();
+      let earned = 0;
+      let bonusNote = "";
+      let shieldSaved = false;
+
+      if (isCorrect) {
+        playSfx("correct");
+        myStreak++;
+        myCorrectCount++;
+        let base = 1000;
+        // İlk 5 hızlı doğru bonusu
+        const prevCorrectCount = allPlayers.filter((p) => p.answers?.[String(qIdx)]?.isCorrect).length;
+        const speedBonuses = [300, 250, 200, 150, 100];
+        if (mode === "live" && prevCorrectCount < 5) {
+          const sb = speedBonuses[prevCorrectCount];
+          base += sb;
+          bonusNote += `⚡ Hız Bonusu (+${sb}) `;
+        }
+        if (isFinal) { base *= 2; bonusNote += "🔥 Final 2x "; }
+        if (activeDouble) { base *= 2; bonusNote += "⚡ 2x Joker "; }
+        if (behind && myStreak > 0 && myStreak % 3 === 0) {
+          base += 500;
+          bonusNote += "🚀 +500 Geri Dönüş Serisi! ";
+        }
+        earned = base;
+        myScore += earned;
+      } else {
+        playSfx("wrong");
+        if (activeShield) shieldSaved = true;
+        else myStreak = 0;
+      }
+
+      const ansObj = { option: opt, isCorrect, earned, bonusNote, shieldSaved, at: Date.now() };
+      myAnswers[String(qIdx)] = ansObj;
+      $("my-score-hud").textContent = String(myScore);
+
+      if (mode === "live" && roomCode) {
+        try {
+          await updateDoc(doc(db, "liveRooms", roomCode, "players", student.uid), {
+            score: myScore,
+            streak: myStreak,
+            correctCount: myCorrectCount,
+            [`answers.${qIdx}`]: ansObj
+          });
+        } catch (err) { console.error(err); }
+        renderQuestionUI(q, qIdx, total, roomData.timePerQuestion, roomData.questionStartedAt, false);
+      } else {
+        if (timerInt) { clearInterval(timerInt); timerInt = null; }
+        renderQuestionUI(q, qIdx, total, soloQuiz.timePerQuestion || 20, soloStartedAt, true);
+      }
+    }
+
+    function renderLeaderboardView() {
+      const myIdx = allPlayers.findIndex((p) => p.uid === student.uid);
+      $("lb-my-rank").textContent = myIdx >= 0 ? `Şu an ${myIdx + 1}. sıradasın • Toplam Puanın: ${myScore}` : "";
+      const maxScore = Math.max(1000, allPlayers[0]?.score || 1000);
+      $("lb-track-list").innerHTML = allPlayers.slice(0, 10).map((p, idx) => {
+        const pct = Math.min(100, Math.round(((p.score || 0) / maxScore) * 100));
+        const isMe = p.uid === student.uid;
+        const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`;
+        return `
+          <div class="p-3 rounded-2xl border ${isMe ? "bg-amber-400/20 border-amber-400" : "bg-white/5 border-white/10"} space-y-1.5">
+            <div class="flex items-center justify-between text-xs sm:text-sm font-black">
+              <span>${medal} ${escapeHtml(p.avatar || "🌟")} ${escapeHtml(p.name)} ${isMe ? "(Sen)" : ""}</span>
+              <span class="text-amber-300">${p.score || 0} Puan</span>
+            </div>
+            <div class="w-full h-3 bg-slate-800 rounded-full overflow-hidden">
+              <div class="h-full bg-gradient-to-r from-teal-400 to-amber-400 transition-all duration-700" style="width:${Math.max(5, pct)}%"></div>
+            </div>
+          </div>`;
+      }).join("");
+    }
+
+    function renderPodiumView() {
+      const top = mode === "live" ? allPlayers.slice(0, 3) : [{ name: student.fullName, avatar: selectedAvatar, score: myScore }];
+      const medals = ["🥇 1. ŞAMPİYON", "🥈 2. İKİNCİ", "🥉 3. ÜÇÜNCÜ"];
+      $("podium-top3").innerHTML = top.map((p, i) => `
+        <div class="p-5 rounded-3xl ${i === 0 ? "bg-amber-400/25 border-2 border-amber-400 sm:order-2" : i === 1 ? "bg-slate-300/15 border border-slate-300/40 sm:order-1" : "bg-orange-400/15 border border-orange-400/40 sm:order-3"} space-y-2">
+          <div class="text-4xl">${escapeHtml(p.avatar || "🌟")}</div>
+          <div class="text-xs font-black text-amber-300">${medals[i]}</div>
+          <div class="text-lg font-black text-white truncate">${escapeHtml(p.name)}</div>
+          <div class="text-xl font-black text-teal-300">${p.score || 0} Puan</div>
+        </div>`).join("");
+      const myIdx = mode === "live" ? allPlayers.findIndex((p) => p.uid === student.uid) + 1 : 1;
+      $("podium-my-summary").textContent = `Tebrikler ${student.fullName}! Sıralaman: #${myIdx} • Doğru: ${myCorrectCount} • Toplam Puan: ${myScore}`;
+    }
+
+    // SOLO MODE
+    let soloQuiz = null;
+    let soloIdx = 0;
+    let soloStartedAt = 0;
+
+    function startSoloQuiz(quiz) {
+      if (!quiz || !quiz.questions?.length) return;
+      resetGameVars();
+      mode = "solo";
+      soloQuiz = quiz;
+      soloIdx = 0;
+      runSoloQuestion();
+    }
+
+    function runSoloQuestion() {
+      if (soloIdx >= soloQuiz.questions.length) {
+        stopBgMusic();
+        playSfx("podium");
+        renderPodiumView();
+        showView("v-podium");
+        return;
+      }
+      activeDouble = false; activeShield = false; eliminatedOpts = [];
+      soloStartedAt = Date.now();
+      const isFinal = soloIdx >= Math.max(0, soloQuiz.questions.length - 3);
+      playBgMusic(isFinal ? "final" : "yarisma");
+      renderQuestionUI(soloQuiz.questions[soloIdx], soloIdx, soloQuiz.questions.length, soloQuiz.timePerQuestion || 20, soloStartedAt, false);
+    }
+
+    $("btn-solo-next").addEventListener("click", () => { soloIdx++; runSoloQuestion(); });
+    $("btn-podium-home").addEventListener("click", () => { resetGameVars(); stopBgMusic(); showView("v-home"); });
+  </script>
+</body>
+</html>
