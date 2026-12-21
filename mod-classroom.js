@@ -12,11 +12,16 @@ let activeTopic = "";
 let draftRecords = {};
 let reportClassFilter = "ALL";
 let loadedSessionKey = "";
+let quickSearch = "";
+let expandedStudentUid = null;
+let hasUnsavedChanges = false;
 
 function ensureDraftLoaded(force = false) {
   const key = `${classToSlug(activeClass)}_${activeDate}`;
   if (!force && loadedSessionKey === key) return;
   loadedSessionKey = key;
+  hasUnsavedChanges = false;
+  expandedStudentUid = null;
 
   const existing = adminState.classroomSessions.find((s) => s.id === key);
   const roster = adminState.students.filter((s) => s.classId === activeClass && s.active !== false);
@@ -38,7 +43,7 @@ export function renderClassroomModule(root) {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 class="text-2xl font-black text-slate-900">Sınıf İçi Takip (Yoklama, Ödev & Davranış)</h2>
-        <p class="text-xs sm:text-sm text-slate-500 font-semibold">Yoklama, Ödev ve Davranış sekmeleriyle hızlıca girin; kaydettiğinizde her öğrenci kendi ekranında yalnızca kendi özetini görür.</p>
+        <p class="text-xs sm:text-sm text-slate-500 font-semibold">Üstteki sabit çubuktan isim arayıp tek dokunuşla yoklama/puan girin, sayfa kaydırmadan kaydedin.</p>
       </div>
       <div class="flex flex-wrap gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs">
         <button data-cls-tab="take" class="px-3.5 py-2 rounded-xl text-xs font-extrabold ${clsTab === "take" ? "bg-teal-700 text-white" : "text-slate-700 hover:bg-slate-100"}">📋 Günlük Takip</button>
@@ -59,6 +64,12 @@ export function renderClassroomModule(root) {
   else renderPresetsTab(body, root);
 }
 
+function rerenderTakeKeepingScroll(container, root) {
+  const scrollY = window.scrollY;
+  renderTakeTab(container, root);
+  window.scrollTo({ top: scrollY, behavior: "instant" });
+}
+
 function renderTakeTab(container, root) {
   const roster = adminState.students.filter((s) => s.classId === activeClass && s.active !== false);
   const presets = adminState.behaviorPresets;
@@ -71,87 +82,116 @@ function renderTakeTab(container, root) {
   const yokCnt = Object.values(draftRecords).filter((r) => r.att === "Yok").length;
   const gecCnt = Object.values(draftRecords).filter((r) => r.att === "Geç").length;
 
-  container.innerHTML = `
-    <div class="space-y-4">
-      <section class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-3">
-        <div class="flex flex-wrap items-center gap-3">
-          <div class="flex flex-wrap gap-1.5">
-            ${CLASSES.map((c) => `<button type="button" data-pick-cls="${escapeHtml(c)}" class="px-3.5 py-2 rounded-xl font-black text-xs border-2 transition ${activeClass === c ? "bg-teal-700 text-white border-teal-700" : "bg-white text-slate-700 border-slate-200 hover:border-teal-400"}">${escapeHtml(c)}</button>`).join("")}
-          </div>
-          <input id="cls-date-inp" type="date" value="${escapeHtml(activeDate)}" class="px-3 py-2 rounded-xl border-2 border-slate-200 font-bold text-xs sm:text-sm" />
-          <input id="cls-topic-inp" type="text" value="${escapeHtml(activeTopic)}" placeholder="Ders / Ödev Konusu..." class="flex-1 min-w-[180px] px-3.5 py-2 rounded-xl border-2 border-slate-200 font-bold text-xs sm:text-sm" />
-        </div>
+  const qNorm = quickSearch.trim().toLocaleLowerCase("tr-TR");
+  const filteredRoster = qNorm
+    ? roster.filter((s) =>
+        (s.fullName || "").toLocaleLowerCase("tr-TR").includes(qNorm) ||
+        String(s.schoolNo || "").toLowerCase().includes(qNorm)
+      )
+    : roster;
 
-        <!-- HIZLI ALT SEKMELER: YOKLAMA | ÖDEV | DAVRANIŞ & NOT -->
-        <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-          <div class="inline-flex rounded-xl bg-slate-100 p-1 gap-1 text-xs font-extrabold">
-            <button type="button" data-sub="yoklama" class="px-3.5 py-1.5 rounded-lg transition ${subMode === "yoklama" ? "bg-teal-700 text-white shadow" : "text-slate-600 hover:bg-slate-200"}">✅ Yoklama (${varCnt}/${yokCnt}/${gecCnt})</button>
-            <button type="button" data-sub="odev" class="px-3.5 py-1.5 rounded-lg transition ${subMode === "odev" ? "bg-indigo-700 text-white shadow" : "text-slate-600 hover:bg-slate-200"}">📚 Ödev Kontrolü</button>
-            <button type="button" data-sub="davranis" class="px-3.5 py-1.5 rounded-lg transition ${subMode === "davranis" ? "bg-amber-600 text-white shadow" : "text-slate-600 hover:bg-slate-200"}">⭐ Davranış & Haftalık Not</button>
+  container.innerHTML = `
+    <div class="space-y-3">
+      <!-- SINIF, TARİH VE KONU SEÇİMİ -->
+      <section class="bg-white rounded-3xl p-4 border border-slate-200 shadow-sm space-y-2.5">
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="flex flex-wrap gap-1.5">
+            ${CLASSES.map((c) => `<button type="button" data-pick-cls="${escapeHtml(c)}" class="px-3 py-1.5 rounded-xl font-black text-xs border-2 transition ${activeClass === c ? "bg-teal-700 text-white border-teal-700" : "bg-white text-slate-700 border-slate-200 hover:border-teal-400"}">${escapeHtml(c)}</button>`).join("")}
           </div>
-          <div class="flex flex-wrap gap-2">
-            ${subMode === "odev" ? `<button id="btn-all-hw-done" type="button" class="px-3 py-2 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-extrabold text-xs">Tümünü Ödev: Yaptı ✓</button>` : ""}
-            <button id="btn-save-session" type="button" class="px-5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-black text-xs sm:text-sm shadow">💾 Kaydet & Öğrencilere Yansıt</button>
-          </div>
+          <input id="cls-date-inp" type="date" value="${escapeHtml(activeDate)}" class="px-3 py-1.5 rounded-xl border-2 border-slate-200 font-bold text-xs" />
+          <input id="cls-topic-inp" type="text" value="${escapeHtml(activeTopic)}" placeholder="Ders / Ödev Konusu..." class="flex-1 min-w-[160px] px-3 py-1.5 rounded-xl border-2 border-slate-200 font-bold text-xs" />
         </div>
       </section>
 
-      ${roster.length === 0 ? `<div class="bg-white rounded-3xl p-8 text-center border border-slate-200 text-slate-500 font-bold text-sm">${escapeHtml(activeClass)} sınıfında aktif öğrenci yok.</div>` : `
-        <div class="space-y-2.5">
-          ${roster.map((stu, idx) => {
+      <!-- SABİT (STICKY) HIZLI ARAÇ ÇUBUĞU: ARAMA + SEKME + KAYDET -->
+      <div class="sticky top-14 lg:top-2 z-20 bg-white/95 backdrop-blur rounded-2xl p-2.5 sm:p-3 border-2 border-teal-200 shadow-md space-y-2">
+        <div class="flex flex-wrap items-center gap-2">
+          <div class="relative flex-1 min-w-[160px]">
+            <input id="cls-quick-search" type="search" value="${escapeHtml(quickSearch)}" placeholder="🔍 Öğrenci adı veya no yaz..."
+              class="w-full pl-3 pr-8 py-2 rounded-xl border-2 border-slate-200 focus:border-teal-600 focus:outline-none text-xs sm:text-sm font-bold text-slate-800 bg-slate-50 focus:bg-white" />
+            ${quickSearch ? `<button id="btn-clear-cls-search" type="button" class="absolute right-2 top-1/2 -translate-y-1/2 w-6 h-6 rounded-lg bg-slate-200 text-slate-700 font-black text-xs">✕</button>` : ""}
+          </div>
+          <button id="btn-save-session" type="button" class="px-4 py-2 rounded-xl ${hasUnsavedChanges ? "bg-amber-500 hover:bg-amber-600 animate-pulse" : "bg-teal-700 hover:bg-teal-800"} text-white font-black text-xs sm:text-sm shadow shrink-0">
+            💾 Kaydet${hasUnsavedChanges ? " *" : ""}
+          </button>
+        </div>
+
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="inline-flex rounded-xl bg-slate-100 p-0.5 gap-0.5 text-[11px] sm:text-xs font-extrabold">
+            <button type="button" data-sub="yoklama" class="px-2.5 sm:px-3 py-1.5 rounded-lg transition ${subMode === "yoklama" ? "bg-teal-700 text-white shadow" : "text-slate-600 hover:bg-slate-200"}">✅ Yoklama (${varCnt}/${yokCnt}/${gecCnt})</button>
+            <button type="button" data-sub="odev" class="px-2.5 sm:px-3 py-1.5 rounded-lg transition ${subMode === "odev" ? "bg-indigo-700 text-white shadow" : "text-slate-600 hover:bg-slate-200"}">📚 Ödev</button>
+            <button type="button" data-sub="davranis" class="px-2.5 sm:px-3 py-1.5 rounded-lg transition ${subMode === "davranis" ? "bg-amber-600 text-white shadow" : "text-slate-600 hover:bg-slate-200"}">⭐ Davranış</button>
+          </div>
+          <div class="flex items-center gap-1.5 text-[11px] font-bold text-slate-500">
+            ${subMode === "odev" ? `<button id="btn-all-hw-done" type="button" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-extrabold">Tümü Yaptı ✓</button>` : ""}
+            <span>${filteredRoster.length}/${roster.length} öğrenci</span>
+          </div>
+        </div>
+      </div>
+
+      ${roster.length === 0 ? `<div class="bg-white rounded-3xl p-8 text-center border border-slate-200 text-slate-500 font-bold text-sm">${escapeHtml(activeClass)} sınıfında aktif öğrenci yok.</div>` :
+        filteredRoster.length === 0 ? `<div class="bg-white rounded-3xl p-6 text-center border border-slate-200 text-slate-500 font-bold text-xs">"${escapeHtml(quickSearch)}" ile eşleşen öğrenci bulunamadı.</div>` : `
+        <div class="space-y-1.5">
+          ${filteredRoster.map((stu) => {
+            const origIdx = roster.findIndex((x) => x.uid === stu.uid);
             const rec = draftRecords[stu.uid] || { att: "Var", hw: "", pts: 0, tags: [], note: "" };
-            const ptsCls = rec.pts > 0 ? "bg-emerald-100 text-emerald-800 border-emerald-300" : rec.pts < 0 ? "bg-rose-100 text-rose-800 border-rose-300" : "bg-slate-100 text-slate-600 border-slate-200";
+            const isExpanded = subMode === "davranis" && expandedStudentUid === stu.uid;
+            const hasMeta = rec.tags.length > 0 || Boolean((rec.note || "").trim());
+
             return `
-              <div class="bg-white rounded-2xl p-3.5 border border-slate-200 shadow-xs space-y-2.5">
+              <div class="bg-white rounded-2xl px-3 py-2 border ${isExpanded ? "border-amber-400 ring-2 ring-amber-100" : "border-slate-200"} shadow-xs space-y-2">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                  <div class="flex items-center gap-2 min-w-0">
-                    <span class="w-7 h-7 rounded-lg bg-slate-100 text-slate-600 font-black text-xs flex items-center justify-center shrink-0">${idx + 1}</span>
-                    <button type="button" data-open-stu="${escapeHtml(stu.uid)}" class="font-black text-slate-900 text-sm sm:text-base hover:text-teal-700 truncate">${escapeHtml(stu.fullName)}</button>
+                  <div class="flex items-center gap-2 min-w-0 flex-1">
+                    <span class="w-6 h-6 rounded-lg bg-slate-100 text-slate-600 font-black text-[11px] flex items-center justify-center shrink-0">${origIdx + 1}</span>
+                    <button type="button" data-open-stu="${escapeHtml(stu.uid)}" class="font-black text-slate-900 text-xs sm:text-sm hover:text-teal-700 truncate text-left">${escapeHtml(stu.fullName)}</button>
+                    ${rec.note ? `<span class="text-[11px]" title="Not var">💬</span>` : ""}
                   </div>
 
-                  <div class="flex flex-wrap items-center gap-2">
-                    ${subMode !== "davranis" ? `
-                      <div class="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-xl px-1.5 py-0.5 text-[11px] font-black" title="Ders İçi Hızlı Artı/Eksi">
-                        <button type="button" data-quick-beh="${escapeHtml(stu.uid)}" data-pts="1" data-lbl="Hızlı Artı" class="px-2 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 transition">+1</button>
-                        <span class="px-1.5 ${rec.pts > 0 ? "text-emerald-700" : rec.pts < 0 ? "text-rose-700" : "text-slate-500"}">${rec.pts > 0 ? "+" : ""}${rec.pts}</span>
-                        <button type="button" data-quick-beh="${escapeHtml(stu.uid)}" data-pts="-1" data-lbl="Hızlı Eksi" class="px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 transition">-1</button>
-                      </div>` : ""}
+                  <div class="flex items-center gap-1.5 shrink-0">
+                    <!-- HER SEKMEDE HIZLI +1 / -1 -->
+                    <div class="inline-flex items-center gap-0.5 bg-slate-50 border border-slate-200 rounded-xl px-1 py-0.5 text-[11px] font-black" title="Hızlı Artı/Eksi">
+                      <button type="button" data-quick-beh="${escapeHtml(stu.uid)}" data-pts="1" data-lbl="Hızlı Artı" class="w-6 h-6 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 transition flex items-center justify-center">+</button>
+                      <span class="min-w-[24px] text-center ${rec.pts > 0 ? "text-emerald-700" : rec.pts < 0 ? "text-rose-700" : "text-slate-500"}">${rec.pts > 0 ? "+" : ""}${rec.pts}</span>
+                      <button type="button" data-quick-beh="${escapeHtml(stu.uid)}" data-pts="-1" data-lbl="Hızlı Eksi" class="w-6 h-6 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 transition flex items-center justify-center">-</button>
+                    </div>
 
                     ${subMode === "yoklama" ? `
-                      <div class="inline-flex rounded-xl bg-slate-100 p-0.5 text-xs font-extrabold">
+                      <div class="inline-flex rounded-xl bg-slate-100 p-0.5 text-[11px] font-extrabold">
                         ${["Var", "Yok", "Geç"].map((st) => {
                           const on = rec.att === st;
                           const c = !on ? "text-slate-600" : (st === "Var" ? "bg-emerald-600 text-white" : st === "Yok" ? "bg-rose-600 text-white" : "bg-amber-500 text-white");
-                          return `<button type="button" data-att="${escapeHtml(stu.uid)}" data-val="${st}" class="px-3.5 py-1.5 rounded-lg transition ${c}">${st}</button>`;
+                          return `<button type="button" data-att="${escapeHtml(stu.uid)}" data-val="${st}" class="px-2.5 py-1 rounded-lg transition ${c}">${st}</button>`;
                         }).join("")}
                       </div>` : ""}
 
                     ${subMode === "odev" ? `
-                      <div class="inline-flex rounded-xl bg-slate-100 p-0.5 text-xs font-extrabold">
-                        ${[["Yaptı", "Yaptı ✓", "bg-teal-700 text-white"], ["Eksik", "Eksik ~", "bg-amber-500 text-white"], ["Yapmadı", "Yapmadı ✕", "bg-rose-600 text-white"]].map(([val, lbl, onCls]) => {
+                      <div class="inline-flex rounded-xl bg-slate-100 p-0.5 text-[11px] font-extrabold">
+                        ${[["Yaptı", "✓", "bg-teal-700 text-white"], ["Eksik", "~", "bg-amber-500 text-white"], ["Yapmadı", "✕", "bg-rose-600 text-white"]].map(([val, lbl, onCls]) => {
                           const on = rec.hw === val;
-                          return `<button type="button" data-hw="${escapeHtml(stu.uid)}" data-val="${val}" class="px-3 py-1.5 rounded-lg transition ${on ? onCls : "text-slate-600"}">${lbl}</button>`;
+                          return `<button type="button" data-hw="${escapeHtml(stu.uid)}" data-val="${val}" title="${val}" class="px-2.5 py-1 rounded-lg transition ${on ? onCls : "text-slate-600"}">${val === "Yaptı" ? "Yaptı" : val === "Eksik" ? "Eksik" : "Yok"}</button>`;
                         }).join("")}
                       </div>` : ""}
 
                     ${subMode === "davranis" ? `
-                      <div class="flex items-center gap-2">
-                        <span class="px-2.5 py-1 rounded-xl border font-black text-xs ${ptsCls}">Net: ${rec.pts > 0 ? "+" : ""}${rec.pts}</span>
-                        ${rec.pts !== 0 || rec.tags.length ? `<button type="button" data-reset-beh="${escapeHtml(stu.uid)}" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-600 hover:bg-slate-200">Sıfırla</button>` : ""}
-                      </div>` : ""}
+                      <button type="button" data-toggle-expand="${escapeHtml(stu.uid)}" class="px-2.5 py-1.5 rounded-xl text-[11px] font-black border transition ${isExpanded ? "bg-amber-500 text-white border-amber-500" : hasMeta ? "bg-amber-50 text-amber-900 border-amber-300" : "bg-slate-100 text-slate-700 border-slate-200 hover:bg-slate-200"}">
+                        ${isExpanded ? "Kapat ▲" : (hasMeta ? `⭐ Etiket (${rec.tags.length}) ▼` : "⭐ Detay ▼")}
+                      </button>` : ""}
                   </div>
                 </div>
 
-                ${subMode === "davranis" ? `
-                  <div class="space-y-2 pt-1.5 border-t border-slate-100">
+                ${isExpanded ? `
+                  <div class="space-y-2 pt-2 border-t border-amber-100">
                     <div class="flex flex-wrap gap-1.5">
                       ${posPresets.map((pr) => `<button type="button" data-beh="${escapeHtml(stu.uid)}" data-pts="${pr.points}" data-lbl="${escapeHtml(pr.label)}" class="px-2 py-1 rounded-lg text-[11px] font-extrabold border bg-emerald-50 text-emerald-800 border-emerald-200 hover:bg-emerald-100">+${pr.points} ${escapeHtml(pr.label)}</button>`).join("")}
                     </div>
                     <div class="flex flex-wrap gap-1.5">
                       ${negPresets.map((pr) => `<button type="button" data-beh="${escapeHtml(stu.uid)}" data-pts="${pr.points}" data-lbl="${escapeHtml(pr.label)}" class="px-2 py-1 rounded-lg text-[11px] font-extrabold border bg-rose-50 text-rose-800 border-rose-200 hover:bg-rose-100">${pr.points} ${escapeHtml(pr.label)}</button>`).join("")}
                     </div>
-                    <input type="text" data-note="${escapeHtml(stu.uid)}" value="${escapeHtml(rec.note)}" placeholder="Haftalık öğretmen yorumu (öğrenci/veli ekranında görünür)..."
-                      class="w-full px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold focus:border-teal-600 focus:outline-none" />
+                    <div class="flex items-center gap-2">
+                      <input type="text" data-note="${escapeHtml(stu.uid)}" value="${escapeHtml(rec.note)}" placeholder="Haftalık öğretmen yorumu (öğrenci/veli ekranında görünür)..."
+                        class="flex-1 px-3 py-1.5 rounded-xl border border-slate-200 text-xs font-semibold focus:border-teal-600 focus:outline-none" />
+                      ${rec.pts !== 0 || rec.tags.length ? `<button type="button" data-reset-beh="${escapeHtml(stu.uid)}" class="px-2.5 py-1.5 rounded-xl text-[11px] font-bold bg-slate-100 text-slate-600 hover:bg-slate-200 shrink-0">Sıfırla</button>` : ""}
+                    </div>
                     ${rec.tags.length ? `<div class="text-[11px] font-bold text-slate-500">Eklenenler: ${rec.tags.map((t) => escapeHtml(t)).join(" • ")}</div>` : ""}
                   </div>` : ""}
               </div>`;
@@ -162,34 +202,104 @@ function renderTakeTab(container, root) {
         </div>`}
 
       ${classHistory.length ? `
-      <section class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm space-y-2.5">
+      <section class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-2">
         <h3 class="font-black text-slate-900 text-sm">${escapeHtml(activeClass)} Geçmiş Oturumlar</h3>
         <div class="flex flex-wrap gap-2">
-          ${classHistory.map((s) => `<button type="button" data-load-sess="${escapeHtml(s.date)}" class="px-3 py-2 rounded-xl border text-xs font-bold ${s.date === activeDate ? "bg-teal-50 border-teal-400 text-teal-900" : "bg-slate-50 border-slate-200 text-slate-700"}">📅 ${escapeHtml(s.date)} ${s.topic ? `• ${escapeHtml(s.topic)}` : ""}</button>`).join("")}
+          ${classHistory.map((s) => `<button type="button" data-load-sess="${escapeHtml(s.date)}" class="px-3 py-1.5 rounded-xl border text-xs font-bold ${s.date === activeDate ? "bg-teal-50 border-teal-400 text-teal-900" : "bg-slate-50 border-slate-200 text-slate-700"}">📅 ${escapeHtml(s.date)} ${s.topic ? `• ${escapeHtml(s.topic)}` : ""}</button>`).join("")}
         </div>
       </section>` : ""}
     </div>
   `;
 
-  container.querySelectorAll("[data-pick-cls]").forEach((b) => b.addEventListener("click", () => { activeClass = b.dataset.pickCls; ensureDraftLoaded(true); renderTakeTab(container, root); }));
-  container.querySelectorAll("[data-sub]").forEach((b) => b.addEventListener("click", () => { subMode = b.dataset.sub; renderTakeTab(container, root); }));
-  container.querySelector("#cls-date-inp").addEventListener("change", (e) => { activeDate = e.target.value || todayIso(); ensureDraftLoaded(true); renderTakeTab(container, root); });
-  container.querySelector("#cls-topic-inp").addEventListener("input", (e) => { activeTopic = e.target.value; });
-  container.querySelectorAll("[data-att]").forEach((b) => b.addEventListener("click", () => { draftRecords[b.dataset.att].att = b.dataset.val; renderTakeTab(container, root); }));
-  container.querySelectorAll("[data-hw]").forEach((b) => b.addEventListener("click", () => { const cur = draftRecords[b.dataset.hw].hw; draftRecords[b.dataset.hw].hw = cur === b.dataset.val ? "" : b.dataset.val; renderTakeTab(container, root); }));
+  // Arama kutusu (odak kaybetmeden anlık filtre)
+  const searchInp = container.querySelector("#cls-quick-search");
+  searchInp?.addEventListener("input", (e) => {
+    quickSearch = e.target.value;
+    rerenderTakeKeepingScroll(container, root);
+    const nextInp = container.querySelector("#cls-quick-search");
+    if (nextInp) {
+      nextInp.focus();
+      nextInp.setSelectionRange(nextInp.value.length, nextInp.value.length);
+    }
+  });
+  container.querySelector("#btn-clear-cls-search")?.addEventListener("click", () => {
+    quickSearch = "";
+    rerenderTakeKeepingScroll(container, root);
+    container.querySelector("#cls-quick-search")?.focus();
+  });
+
+  container.querySelectorAll("[data-pick-cls]").forEach((b) => b.addEventListener("click", () => {
+    activeClass = b.dataset.pickCls;
+    quickSearch = "";
+    ensureDraftLoaded(true);
+    renderTakeTab(container, root);
+  }));
+  container.querySelectorAll("[data-sub]").forEach((b) => b.addEventListener("click", () => {
+    subMode = b.dataset.sub;
+    rerenderTakeKeepingScroll(container, root);
+  }));
+  container.querySelector("#cls-date-inp").addEventListener("change", (e) => {
+    activeDate = e.target.value || todayIso();
+    ensureDraftLoaded(true);
+    renderTakeTab(container, root);
+  });
+  container.querySelector("#cls-topic-inp").addEventListener("input", (e) => {
+    activeTopic = e.target.value;
+    hasUnsavedChanges = true;
+  });
+
+  container.querySelectorAll("[data-att]").forEach((b) => b.addEventListener("click", () => {
+    draftRecords[b.dataset.att].att = b.dataset.val;
+    hasUnsavedChanges = true;
+    rerenderTakeKeepingScroll(container, root);
+  }));
+
+  container.querySelectorAll("[data-hw]").forEach((b) => b.addEventListener("click", () => {
+    const cur = draftRecords[b.dataset.hw].hw;
+    draftRecords[b.dataset.hw].hw = cur === b.dataset.val ? "" : b.dataset.val;
+    hasUnsavedChanges = true;
+    rerenderTakeKeepingScroll(container, root);
+  }));
+
+  container.querySelectorAll("[data-toggle-expand]").forEach((b) => b.addEventListener("click", () => {
+    const uid = b.dataset.toggleExpand;
+    expandedStudentUid = expandedStudentUid === uid ? null : uid;
+    rerenderTakeKeepingScroll(container, root);
+  }));
+
   container.querySelectorAll("[data-beh], [data-quick-beh]").forEach((b) => b.addEventListener("click", () => {
     const uid = b.dataset.beh || b.dataset.quickBeh;
     const rec = draftRecords[uid];
     const pts = Number(b.dataset.pts);
     rec.pts += pts;
     rec.tags.push(`${pts > 0 ? "+" : ""}${pts} ${b.dataset.lbl}`);
+    hasUnsavedChanges = true;
+    rerenderTakeKeepingScroll(container, root);
+  }));
+
+  container.querySelectorAll("[data-reset-beh]").forEach((b) => b.addEventListener("click", () => {
+    draftRecords[b.dataset.resetBeh].pts = 0;
+    draftRecords[b.dataset.resetBeh].tags = [];
+    hasUnsavedChanges = true;
+    rerenderTakeKeepingScroll(container, root);
+  }));
+
+  container.querySelectorAll("[data-note]").forEach((inp) => inp.addEventListener("input", () => {
+    draftRecords[inp.dataset.note].note = inp.value;
+    hasUnsavedChanges = true;
+  }));
+
+  container.querySelectorAll("[data-open-stu]").forEach((b) => b.addEventListener("click", () => openStudentDetailModal(b.dataset.openStu)));
+  container.querySelectorAll("[data-load-sess]").forEach((b) => b.addEventListener("click", () => {
+    activeDate = b.dataset.loadSess;
+    ensureDraftLoaded(true);
     renderTakeTab(container, root);
   }));
-  container.querySelectorAll("[data-reset-beh]").forEach((b) => b.addEventListener("click", () => { draftRecords[b.dataset.resetBeh].pts = 0; draftRecords[b.dataset.resetBeh].tags = []; renderTakeTab(container, root); }));
-  container.querySelectorAll("[data-note]").forEach((inp) => inp.addEventListener("input", () => { draftRecords[inp.dataset.note].note = inp.value; }));
-  container.querySelectorAll("[data-open-stu]").forEach((b) => b.addEventListener("click", () => openStudentDetailModal(b.dataset.openStu)));
-  container.querySelectorAll("[data-load-sess]").forEach((b) => b.addEventListener("click", () => { activeDate = b.dataset.loadSess; ensureDraftLoaded(true); renderTakeTab(container, root); }));
-  container.querySelector("#btn-all-hw-done")?.addEventListener("click", () => { Object.values(draftRecords).forEach((r) => { if (r.att !== "Yok") r.hw = "Yaptı"; }); renderTakeTab(container, root); });
+  container.querySelector("#btn-all-hw-done")?.addEventListener("click", () => {
+    Object.values(draftRecords).forEach((r) => { if (r.att !== "Yok") r.hw = "Yaptı"; });
+    hasUnsavedChanges = true;
+    rerenderTakeKeepingScroll(container, root);
+  });
 
   async function saveSession() {
     if (!roster.length) { showToast("Kaydedilecek öğrenci yok.", "warn"); return; }
@@ -224,6 +334,7 @@ function renderTakeTab(container, root) {
         });
       }
 
+      hasUnsavedChanges = false;
       loadedSessionKey = "";
       ensureDraftLoaded(true);
       showToast(`${activeClass} (${activeDate}) kaydedildi ve öğrenci ekranlarına güvenle yansıtıldı.`);
