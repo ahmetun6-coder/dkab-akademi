@@ -109,28 +109,37 @@ function renderTakeTab(container, root) {
                     <button type="button" data-open-stu="${escapeHtml(stu.uid)}" class="font-black text-slate-900 text-sm sm:text-base hover:text-teal-700 truncate">${escapeHtml(stu.fullName)}</button>
                   </div>
 
-                  ${subMode === "yoklama" ? `
-                    <div class="inline-flex rounded-xl bg-slate-100 p-0.5 text-xs font-extrabold">
-                      ${["Var", "Yok", "Geç"].map((st) => {
-                        const on = rec.att === st;
-                        const c = !on ? "text-slate-600" : (st === "Var" ? "bg-emerald-600 text-white" : st === "Yok" ? "bg-rose-600 text-white" : "bg-amber-500 text-white");
-                        return `<button type="button" data-att="${escapeHtml(stu.uid)}" data-val="${st}" class="px-3.5 py-1.5 rounded-lg transition ${c}">${st}</button>`;
-                      }).join("")}
-                    </div>` : ""}
+                  <div class="flex flex-wrap items-center gap-2">
+                    ${subMode !== "davranis" ? `
+                      <div class="inline-flex items-center gap-1 bg-slate-50 border border-slate-200 rounded-xl px-1.5 py-0.5 text-[11px] font-black" title="Ders İçi Hızlı Artı/Eksi">
+                        <button type="button" data-quick-beh="${escapeHtml(stu.uid)}" data-pts="1" data-lbl="Hızlı Artı" class="px-2 py-1 rounded-lg bg-emerald-100 hover:bg-emerald-200 text-emerald-800 transition">+1</button>
+                        <span class="px-1.5 ${rec.pts > 0 ? "text-emerald-700" : rec.pts < 0 ? "text-rose-700" : "text-slate-500"}">${rec.pts > 0 ? "+" : ""}${rec.pts}</span>
+                        <button type="button" data-quick-beh="${escapeHtml(stu.uid)}" data-pts="-1" data-lbl="Hızlı Eksi" class="px-2 py-1 rounded-lg bg-rose-100 hover:bg-rose-200 text-rose-800 transition">-1</button>
+                      </div>` : ""}
 
-                  ${subMode === "odev" ? `
-                    <div class="inline-flex rounded-xl bg-slate-100 p-0.5 text-xs font-extrabold">
-                      ${[["Yaptı", "Yaptı ✓", "bg-teal-700 text-white"], ["Eksik", "Eksik ~", "bg-amber-500 text-white"], ["Yapmadı", "Yapmadı ✕", "bg-rose-600 text-white"]].map(([val, lbl, onCls]) => {
-                        const on = rec.hw === val;
-                        return `<button type="button" data-hw="${escapeHtml(stu.uid)}" data-val="${val}" class="px-3 py-1.5 rounded-lg transition ${on ? onCls : "text-slate-600"}">${lbl}</button>`;
-                      }).join("")}
-                    </div>` : ""}
+                    ${subMode === "yoklama" ? `
+                      <div class="inline-flex rounded-xl bg-slate-100 p-0.5 text-xs font-extrabold">
+                        ${["Var", "Yok", "Geç"].map((st) => {
+                          const on = rec.att === st;
+                          const c = !on ? "text-slate-600" : (st === "Var" ? "bg-emerald-600 text-white" : st === "Yok" ? "bg-rose-600 text-white" : "bg-amber-500 text-white");
+                          return `<button type="button" data-att="${escapeHtml(stu.uid)}" data-val="${st}" class="px-3.5 py-1.5 rounded-lg transition ${c}">${st}</button>`;
+                        }).join("")}
+                      </div>` : ""}
 
-                  ${subMode === "davranis" ? `
-                    <div class="flex items-center gap-2">
-                      <span class="px-2.5 py-1 rounded-xl border font-black text-xs ${ptsCls}">Net: ${rec.pts > 0 ? "+" : ""}${rec.pts}</span>
-                      ${rec.pts !== 0 || rec.tags.length ? `<button type="button" data-reset-beh="${escapeHtml(stu.uid)}" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-600 hover:bg-slate-200">Sıfırla</button>` : ""}
-                    </div>` : ""}
+                    ${subMode === "odev" ? `
+                      <div class="inline-flex rounded-xl bg-slate-100 p-0.5 text-xs font-extrabold">
+                        ${[["Yaptı", "Yaptı ✓", "bg-teal-700 text-white"], ["Eksik", "Eksik ~", "bg-amber-500 text-white"], ["Yapmadı", "Yapmadı ✕", "bg-rose-600 text-white"]].map(([val, lbl, onCls]) => {
+                          const on = rec.hw === val;
+                          return `<button type="button" data-hw="${escapeHtml(stu.uid)}" data-val="${val}" class="px-3 py-1.5 rounded-lg transition ${on ? onCls : "text-slate-600"}">${lbl}</button>`;
+                        }).join("")}
+                      </div>` : ""}
+
+                    ${subMode === "davranis" ? `
+                      <div class="flex items-center gap-2">
+                        <span class="px-2.5 py-1 rounded-xl border font-black text-xs ${ptsCls}">Net: ${rec.pts > 0 ? "+" : ""}${rec.pts}</span>
+                        ${rec.pts !== 0 || rec.tags.length ? `<button type="button" data-reset-beh="${escapeHtml(stu.uid)}" class="px-2 py-1 rounded-lg text-[11px] font-bold bg-slate-100 text-slate-600 hover:bg-slate-200">Sıfırla</button>` : ""}
+                      </div>` : ""}
+                  </div>
                 </div>
 
                 ${subMode === "davranis" ? `
@@ -168,7 +177,14 @@ function renderTakeTab(container, root) {
   container.querySelector("#cls-topic-inp").addEventListener("input", (e) => { activeTopic = e.target.value; });
   container.querySelectorAll("[data-att]").forEach((b) => b.addEventListener("click", () => { draftRecords[b.dataset.att].att = b.dataset.val; renderTakeTab(container, root); }));
   container.querySelectorAll("[data-hw]").forEach((b) => b.addEventListener("click", () => { const cur = draftRecords[b.dataset.hw].hw; draftRecords[b.dataset.hw].hw = cur === b.dataset.val ? "" : b.dataset.val; renderTakeTab(container, root); }));
-  container.querySelectorAll("[data-beh]").forEach((b) => b.addEventListener("click", () => { const rec = draftRecords[b.dataset.beh]; const pts = Number(b.dataset.pts); rec.pts += pts; rec.tags.push(`${pts > 0 ? "+" : ""}${pts} ${b.dataset.lbl}`); renderTakeTab(container, root); }));
+  container.querySelectorAll("[data-beh], [data-quick-beh]").forEach((b) => b.addEventListener("click", () => {
+    const uid = b.dataset.beh || b.dataset.quickBeh;
+    const rec = draftRecords[uid];
+    const pts = Number(b.dataset.pts);
+    rec.pts += pts;
+    rec.tags.push(`${pts > 0 ? "+" : ""}${pts} ${b.dataset.lbl}`);
+    renderTakeTab(container, root);
+  }));
   container.querySelectorAll("[data-reset-beh]").forEach((b) => b.addEventListener("click", () => { draftRecords[b.dataset.resetBeh].pts = 0; draftRecords[b.dataset.resetBeh].tags = []; renderTakeTab(container, root); }));
   container.querySelectorAll("[data-note]").forEach((inp) => inp.addEventListener("input", () => { draftRecords[inp.dataset.note].note = inp.value; }));
   container.querySelectorAll("[data-open-stu]").forEach((b) => b.addEventListener("click", () => openStudentDetailModal(b.dataset.openStu)));
@@ -188,7 +204,6 @@ function renderTakeTab(container, root) {
       });
       await loadAllAdminData();
 
-      // Her öğrencinin kendi gizli özetini studentSummaries/{uid} koleksiyonuna yaz
       const perfRows = computeClassroomPerformance(activeClass);
       for (const r of perfRows) {
         await setDoc(doc(db, "studentSummaries", r.student.uid), {
@@ -279,10 +294,7 @@ function renderReportTab(container, root) {
           }
         });
       });
-      return {
-        pos: Object.values(posMap),
-        neg: Object.values(negMap)
-      };
+      return { pos: Object.values(posMap), neg: Object.values(negMap) };
     };
 
     const pagesHtml = targetClasses.map((clsName, pageIdx) => {
@@ -324,7 +336,6 @@ function renderReportTab(container, root) {
 
       return `
         <div style="font-family: 'Nunito', 'DejaVu Sans', system-ui, sans-serif; color: #0f172a; padding: 4px; ${pageIdx > 0 ? "page-break-before: always; break-before: page;" : ""}">
-          <!-- ÜST BAŞLIK -->
           <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:3px solid #0f766e; padding-bottom:10px; margin-bottom:12px;">
             <div style="display:flex; align-items:center; gap:10px;">
               <div style="background:#0f766e; color:#ffffff; font-size:18px; font-weight:900; padding:7px 14px; border-radius:10px; text-align:center; line-height:1.1;">
@@ -332,7 +343,7 @@ function renderReportTab(container, root) {
                 <div style="font-size:8px; font-weight:700; opacity:0.85; letter-spacing:0.5px; margin-top:2px;">ŞUBE RAPORU</div>
               </div>
               <div>
-                <div style="font-size:9px; font-weight:800; color:#0f766e; text-transform:uppercase; letter-spacing:0.7px;">DKAB Akademi • 5. Sınıf Din Kültürü ve Ahlak Bilgisi</div>
+                <div style="font-size:9px; font-weight:800; color:#0f766e; text-transform:uppercase; letter-spacing:0.7px;">DKAB Akademi • Din Kültürü ve Ahlak Bilgisi</div>
                 <div style="font-size:17px; font-weight:900; color:#0f172a; line-height:1.2;">Sınıf İçi Takip ve Değerlendirme Raporu</div>
                 <div style="font-size:10px; font-weight:700; color:#475569;">Yoklama, Ödev, Artı/Eksi Davranış Gerekçeleri ve Öğretmen Gözlemleri</div>
               </div>
@@ -344,7 +355,6 @@ function renderReportTab(container, root) {
             </div>
           </div>
 
-          <!-- 4'LÜ ÖZET KARTLARI -->
           <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:10px;">
             <div style="background:#f0fdfa; border:1px solid #99f6e4; border-radius:8px; padding:7px 8px; text-align:center;">
               <div style="font-size:8px; font-weight:800; color:#0f766e;">DEVAM ORANI</div>
@@ -368,7 +378,6 @@ function renderReportTab(container, root) {
             </div>
           </div>
 
-          <!-- ÖNE ÇIKANLAR & DESTEK GEREKENLER -->
           <div style="display:grid; grid-template-columns: 1fr 1fr; gap:8px; margin-bottom:10px;">
             <div style="background:#f0fdf4; border:1px solid #bbf7d0; border-radius:8px; padding:7px 10px;">
               <div style="font-size:9px; font-weight:900; color:#166534; margin-bottom:3px;">★ Öne Çıkan Öğrenciler</div>
@@ -380,7 +389,6 @@ function renderReportTab(container, root) {
             </div>
           </div>
 
-          <!-- AYRINTILI ÖĞRENCİ TABLOSU -->
           <table style="width:100%; border-collapse:collapse; font-size:9.2px; margin-bottom:10px;">
             <thead>
               <tr style="background:#0f766e; color:#ffffff;">
@@ -391,7 +399,7 @@ function renderReportTab(container, root) {
                 <th style="border:1px solid #0d9488; padding:5px 3px; width:46px;">Artı/Eksi</th>
                 <th style="border:1px solid #0d9488; padding:5px 3px; width:36px;">Net</th>
                 <th style="border:1px solid #0d9488; padding:5px 3px; width:42px;">Öneri<br/>Puan</th>
-                <th style="border:1px solid #0d9488; padding:5px 6px; text-align:left;">Davranış Gerekçeleri (Neye Artı / Neye Eksi Verildi?) & Not</th>
+                <th style="border:1px solid #0d9488; padding:5px 6px; text-align:left;">Davranış Gerekçeleri & Not</th>
               </tr>
             </thead>
             <tbody>
@@ -428,15 +436,13 @@ function renderReportTab(container, root) {
             </tbody>
           </table>
 
-          <!-- DAVRANIŞ PUANLAMA KRİTERLERİ (LEJANT) -->
           <div style="background:#f8fafc; border:1px solid #e2e8f0; border-radius:8px; padding:7px 9px; margin-bottom:10px; font-size:8px; line-height:1.45;">
-            <div style="font-weight:900; color:#0f766e; margin-bottom:3px;">📋 Davranış Puanlama Kriterleri (Neye Artı / Neye Eksi Verilir?)</div>
+            <div style="font-weight:900; color:#0f766e; margin-bottom:3px;">📋 Davranış Puanlama Kriterleri</div>
             <div><strong style="color:#166534;">Artı (+):</strong> ${posPresets.map((p) => `+${p.points} ${escapeHtml(p.label)}`).join(" • ")}</div>
             <div><strong style="color:#9f1239;">Eksi (-):</strong> ${negPresets.map((p) => `${p.points} ${escapeHtml(p.label)}`).join(" • ")}</div>
             <div style="margin-top:3px; color:#475569;"><strong>Değerlendirilen Oturumlar (${escapeHtml(clsName)}):</strong> ${sessionsText}</div>
           </div>
 
-          <!-- ALT BİLGİ & İMZA -->
           <div style="display:flex; justify-content:space-between; align-items:flex-end; border-top:1.5px solid #cbd5e1; padding-top:8px; font-size:8.2px; color:#64748b;">
             <div>
               <div><strong>Not:</strong> Öneri puanı; taban 80 puan üzerine ödev başarısı, davranış net puanı ve devam durumuna göre hesaplanır.</div>

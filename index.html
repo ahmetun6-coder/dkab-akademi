@@ -318,6 +318,7 @@
     const FIREBASE_CONFIG = window.DKAB_FIREBASE_CONFIG || { apiKey: "BURAYA_API_KEY", projectId: "BURAYA_PROJECT_ID" };
     const AVAILABLE_CLASSES = Array.isArray(window.DKAB_CLASSES) && window.DKAB_CLASSES.length ? window.DKAB_CLASSES : ["5/A", "5/B", "5/C", "5/D"];
     const isFirebaseConfigured = Boolean(FIREBASE_CONFIG.apiKey && !FIREBASE_CONFIG.apiKey.startsWith("BURAYA_"));
+    const REPEAT_COOLDOWN_MS = 2 * 60 * 1000; // Aynı testi tekrar göndermek için 2 dakika bekleme kilidi
 
     let app = null, auth = null, db = null;
     if (isFirebaseConfigured) { app = initializeApp(FIREBASE_CONFIG); auth = getAuth(app); db = getFirestore(app); }
@@ -325,7 +326,7 @@
     const state = {
       student: null, assignedTests: [], pastAttempts: [], weeklyBriefs: [], studentSummary: null, studyPacks: [], packProgress: {},
       activeTest: null, activeQuestions: [], currentIndex: 0, answers: {}, examStartedAt: null,
-      timerInterval: null, elapsedSeconds: 0, currentResult: null, reviewFilter: "all"
+      timerInterval: null, elapsedSeconds: 0, currentResult: null, reviewFilter: "all", isSubmitting: false
     };
     const $ = (id) => document.getElementById(id);
 
@@ -337,6 +338,23 @@
       catch { return "-"; }
     }
     function formatDuration(sec) { return `${String(Math.floor(sec/60)).padStart(2,"0")}:${String(sec%60).padStart(2,"0")}`; }
+    function getAttemptMillis(att) {
+      if (!att) return 0;
+      if (att.submittedAt?.toMillis) return att.submittedAt.toMillis();
+      const t = new Date(att.submittedAt || 0).getTime();
+      return Number.isFinite(t) ? t : 0;
+    }
+    function getTestCooldownRemainingSec(testId) {
+      const sameTest = state.pastAttempts.filter((a) => a.testId === testId);
+      if (!sameTest.length) return 0;
+      const latestMs = Math.max(...sameTest.map(getAttemptMillis));
+      if (!latestMs) return 0;
+      const diff = Date.now() - latestMs;
+      if (diff >= 0 && diff < REPEAT_COOLDOWN_MS) {
+        return Math.ceil((REPEAT_COOLDOWN_MS - diff) / 1000);
+      }
+      return 0;
+    }
     function setLoading(show, text = "İşlem yapılıyor...") { $("loading-text").textContent = text; $("loading-overlay").classList.toggle("hidden", !show); }
     function showView(viewId) {
       ["view-login", "view-dashboard", "view-exam", "view-result", "view-certificate"].forEach((id) => $(id).classList.toggle("hidden", id !== viewId));
@@ -345,7 +363,6 @@
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
 
-    // Class dropdown (syncs with Firestore class list when possible)
     function populateClassSelect(list) {
       const sel = $("inp-class");
       if (!sel) return;
@@ -371,7 +388,6 @@
       } catch {}
     })();
 
-    // Dashboard tabs
     $("tab-btn-tests").addEventListener("click", () => {
       $("dash-tab-tests").classList.remove("hidden"); $("dash-tab-tracking").classList.add("hidden");
       $("tab-btn-tests").className = "flex-1 py-2.5 rounded-xl bg-teal-700 text-white font-extrabold text-xs sm:text-sm transition";
@@ -441,7 +457,7 @@
           getDocs(query(collection(db, "studyPackProgress"), where("studentUid", "==", state.student.uid))).catch(() => ({ docs: [] }))
         ]);
         state.assignedTests = testSnaps.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.weekNumber || 0) - (a.weekNumber || 0));
-        state.pastAttempts = attSnaps.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.submittedAt?.toMillis?.() || 0) - (a.submittedAt?.toMillis?.() || 0));
+        state.pastAttempts = attSnaps.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => getAttemptMillis(b) - getAttemptMillis(a));
         state.weeklyBriefs = wbSnaps.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.weekNumber || 0) - (a.weekNumber || 0));
         state.studentSummary = sumSnap.exists() ? sumSnap.data() : null;
         state.studyPacks = spSnaps.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
@@ -844,13 +860,14 @@
             const draft = loadExamDraft(t.id);
             const draftAnsCount = draft && draft.answers ? Object.values(draft.answers).filter(Boolean).length : 0;
             const hasDraft = Boolean(draft && (draftAnsCount > 0 || (draft.currentIndex || 0) > 0));
+            const cooldownSec = getTestCooldownRemainingSec(t.id);
             return `<div class="bg-white rounded-3xl p-5 shadow-sm border ${hasDraft ? "border-amber-300 ring-2 ring-amber-100" : "border-slate-200"} flex flex-col justify-between gap-4">
               <div class="space-y-2">
                 <div class="flex items-center justify-between gap-2"><span class="px-2.5 py-1 rounded-full bg-teal-50 text-teal-800 text-xs font-extrabold">${escapeHtml(t.unit || "DKAB")}</span><span class="text-xs font-extrabold ${hasDraft ? "text-amber-700" : (solvedCount > 0 ? "text-emerald-600" : "text-amber-600")}">${hasDraft ? `💾 Yarım Kalan (${draftAnsCount} cevap)` : (solvedCount > 0 ? `✓ ${solvedCount} kez çözüldü` : "● Yeni Görev")}</span></div>
                 <h4 class="text-lg font-black text-slate-900">${escapeHtml(t.title)}</h4>
                 <p class="text-xs text-slate-500 font-semibold">${escapeHtml(t.subtitle || "")}</p>
               </div>
-              <button type="button" data-start-test="${escapeHtml(t.id)}" class="w-full py-3 rounded-2xl ${hasDraft ? "bg-amber-500 hover:bg-amber-600" : "bg-teal-700 hover:bg-teal-800"} text-white font-extrabold text-sm shadow-md">${hasDraft ? "▶ Kaldığın Yerden Devam Et →" : (solvedCount > 0 ? "Testi Tekrar Çöz →" : "Sınava Başla →")}</button>
+              <button type="button" data-start-test="${escapeHtml(t.id)}" class="w-full py-3 rounded-2xl ${cooldownSec > 0 && !hasDraft ? "bg-slate-400 hover:bg-slate-500" : (hasDraft ? "bg-amber-500 hover:bg-amber-600" : "bg-teal-700 hover:bg-teal-800")} text-white font-extrabold text-sm shadow-md">${cooldownSec > 0 && !hasDraft ? `⏳ Tekrar için bekle (${cooldownSec} sn)` : (hasDraft ? "▶ Kaldığın Yerden Devam Et →" : (solvedCount > 0 ? "Testi Tekrar Çöz →" : "Sınava Başla →"))}</button>
             </div>`;
           }).join("");
       testsEl.querySelectorAll("[data-start-test]").forEach((btn) => btn.addEventListener("click", () => startExam(btn.dataset.startTest)));
@@ -912,6 +929,15 @@
 
     async function startExam(testId) {
       const testMeta = state.assignedTests.find((t) => t.id === testId); if (!testMeta) return;
+      const draftCheck = loadExamDraft(testId);
+      const hasDraft = Boolean(draftCheck && ((Object.values(draftCheck.answers || {}).filter(Boolean).length > 0) || (draftCheck.currentIndex || 0) > 0));
+      const cooldownSec = getTestCooldownRemainingSec(testId);
+      if (!hasDraft && cooldownSec > 0) {
+        alert(`Bu testi az önce tamamladın. Tekrar çözmek için lütfen ${cooldownSec} saniye bekle.`);
+        renderDashboard();
+        return;
+      }
+
       setLoading(true, "Sorular hazırlanıyor...");
       try {
         const qSnap = await getDoc(doc(db, "questions", testId));
@@ -924,6 +950,7 @@
         state.answers = draft && draft.answers && typeof draft.answers === "object" ? draft.answers : {};
         state.examStartedAt = draft && draft.examStartedAt ? new Date(draft.examStartedAt) : new Date();
         state.elapsedSeconds = draft && typeof draft.elapsedSeconds === "number" ? draft.elapsedSeconds : 0;
+        state.isSubmitting = false;
         $("exam-timer").textContent = formatDuration(state.elapsedSeconds);
         const draftBadge = $("exam-draft-badge");
         if (draftBadge) {
@@ -989,6 +1016,7 @@
       if (!cfg || !cfg.enabled || !cfg.botToken || !cfg.chatId) return;
       if (String(cfg.botToken).startsWith("BURAYA_") || String(cfg.chatId).startsWith("BURAYA_")) return;
       try {
+        const fastLine = ev.attempt.fastSolveWarning ? "⚡ *Uyarı:* Hızlı Çözüm (2 dk altı)" : "";
         const text = [
           "📢 *DKAB Akademi – Yeni Test Tamamlandı*",
           "",
@@ -996,7 +1024,8 @@
           `📝 *Test:* ${ev.testMeta.title}`,
           `🏆 *Puan:* ${ev.score} (%${ev.percent})`,
           `📊 *Sonuç:* ${ev.correct} Doğru • ${ev.wrong} Yanlış • ${ev.blank} Boş`,
-          `⏱ *Süre:* ${formatDuration(ev.attempt.durationSeconds || 0)}`
+          `⏱ *Süre:* ${formatDuration(ev.attempt.durationSeconds || 0)}`,
+          ...(fastLine ? [fastLine] : [])
         ].join("\n");
         await fetch(`https://api.telegram.org/bot${cfg.botToken}/sendMessage`, {
           method: "POST",
@@ -1013,16 +1042,33 @@
     }
 
     async function submitExam() {
+      if (state.isSubmitting) return;
+      const testId = state.activeTest?.id;
+      if (!testId) return;
+
+      const cooldownSec = getTestCooldownRemainingSec(testId);
+      if (cooldownSec > 0) {
+        $("finish-modal").classList.add("hidden");
+        alert(`Aynı testi arka arkaya gönderemezsin. Lütfen ${cooldownSec} saniye bekle.`);
+        return;
+      }
+
+      state.isSubmitting = true;
+      $("btn-confirm-finish").disabled = true;
       $("finish-modal").classList.add("hidden");
       if (state.timerInterval) clearInterval(state.timerInterval);
-      const testId = state.activeTest.id, total = state.activeQuestions.length, rawAnswers = {}, itemizedAnswers = [];
+
+      const total = state.activeQuestions.length, rawAnswers = {}, itemizedAnswers = [];
       let answeredCount = 0;
       state.activeQuestions.forEach((q) => { const sel = state.answers[String(q.number)] || null; rawAnswers[String(q.number)] = sel; if (sel) answeredCount++; itemizedAnswers.push({ questionNumber: q.number, selectedOption: sel }); });
+      const fastSolveWarning = total >= 10 && state.elapsedSeconds < 120;
+
       const attemptPayload = {
         testId, testTitle: state.activeTest.title, unit: state.activeTest.unit || "", studentUid: state.student.uid,
         studentName: state.student.fullName, classId: state.student.classId, attemptNumber: state.pastAttempts.filter((a) => a.testId === testId).length + 1,
         startedAt: state.examStartedAt.toISOString(), submittedAt: serverTimestamp(),
-        durationSeconds: state.elapsedSeconds, totalQuestions: total, answeredCount, blankCount: total - answeredCount, answers: rawAnswers, status: "submitted"
+        durationSeconds: state.elapsedSeconds, fastSolveWarning,
+        totalQuestions: total, answeredCount, blankCount: total - answeredCount, answers: rawAnswers, status: "submitted"
       };
       setLoading(true, "Cevapların kaydediliyor...");
       try {
@@ -1036,7 +1082,13 @@
         clearExamDraft(testId);
         sendTelegramNotification(state.currentResult);
         renderResultScreen(state.currentResult); showView("view-result");
-      } catch (err) { alert("Kayıt hatası: " + err.message); } finally { setLoading(false); }
+      } catch (err) {
+        alert("Kayıt hatası: " + err.message);
+      } finally {
+        state.isSubmitting = false;
+        $("btn-confirm-finish").disabled = false;
+        setLoading(false);
+      }
     }
 
     async function openSavedAttempt(index, goToCert) {

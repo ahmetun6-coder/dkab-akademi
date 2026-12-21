@@ -141,6 +141,45 @@ export function showToast(msg, type = "ok") {
   toastTimer = setTimeout(() => el.classList.add("hidden"), 3600);
 }
 
+export async function copyToClipboard(text, successMsg = "Panoya kopyalandı!") {
+  try {
+    if (navigator.clipboard && window.isSecureContext) {
+      await navigator.clipboard.writeText(text);
+    } else {
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      ta.style.position = "fixed";
+      ta.style.opacity = "0";
+      document.body.appendChild(ta);
+      ta.focus();
+      ta.select();
+      document.execCommand("copy");
+      document.body.removeChild(ta);
+    }
+    showToast(successMsg);
+    return true;
+  } catch (err) {
+    showToast("Kopyalama başarısız: " + err.message, "err");
+    return false;
+  }
+}
+
+export function generateUniqueAccessCode(classId, usedSet) {
+  const prefix = classToSlug(classId) || "5A";
+  for (let i = 0; i < 200; i++) {
+    const num = Math.floor(1000 + Math.random() * 9000);
+    const display = `${prefix}-${num}`;
+    const norm = normalizeCode(display);
+    if (!usedSet.has(norm)) {
+      usedSet.add(norm);
+      return display;
+    }
+  }
+  const fallback = `${prefix}-${Date.now().toString().slice(-4)}`;
+  usedSet.add(normalizeCode(fallback));
+  return fallback;
+}
+
 export function destroyCharts() {
   adminState.charts.forEach((c) => { try { c.destroy(); } catch {} });
   adminState.charts = [];
@@ -259,12 +298,14 @@ export function evaluateAttemptOfficial(attempt) {
 
   const percent = total > 0 ? Math.round((correct / total) * 100) : 0;
   const tsMillis = attempt.submittedAt?.toMillis ? attempt.submittedAt.toMillis() : new Date(attempt.submittedAt || 0).getTime();
+  const durationSeconds = Number(attempt.durationSeconds || 0);
+  const isFastSolve = Boolean(attempt.fastSolveWarning || (total >= 10 && durationSeconds > 0 && durationSeconds < 120));
 
   return {
     id: attempt.id, attempt, testMeta, studentUid: attempt.studentUid, studentName: attempt.studentName,
     classId: attempt.classId, testId: attempt.testId, testTitle: testMeta.title,
     attemptNumber: attempt.attemptNumber || 1, submittedAt: attempt.submittedAt, tsMillis,
-    durationSeconds: attempt.durationSeconds || 0, total, correct, wrong, blank, score: percent, percent,
+    durationSeconds, isFastSolve, total, correct, wrong, blank, score: percent, percent,
     outcomes: Object.values(outcomeMap).map((o) => ({ ...o, percent: Math.round((o.correct / o.total) * 100) })),
     processes: Object.values(processMap).sort((a, b) => a.code.localeCompare(b.code)).map((p) => ({ ...p, percent: Math.round((p.correct / p.total) * 100) })),
     blooms: BLOOM_ORDER.filter((l) => bloomMap[l]).map((l) => ({ ...bloomMap[l], percent: Math.round((bloomMap[l].correct / bloomMap[l].total) * 100) })),
@@ -361,6 +402,157 @@ export function computeClassroomPerformance(classFilter = "ALL") {
   }).sort((a, b) => a.student.classId.localeCompare(b.student.classId) || a.student.fullName.localeCompare(b.student.fullName, "tr"));
 }
 
+export async function updateStudentProfile(studentUid, { fullName, schoolNo, classId }) {
+  const stu = adminState.students.find((s) => s.uid === studentUid);
+  if (!stu) return false;
+  const cleanName = String(fullName || "").trim().replace(/\s+/g, " ");
+  const cleanNo = String(schoolNo || "").trim();
+  const cleanClass = String(classId || stu.classId).trim();
+  if (cleanName.length < 2) {
+    showToast("Geçerli bir ad soyad girin.", "warn");
+    return false;
+  }
+
+  setLoading(true, `${cleanName} bilgileri güncelleniyor...`);
+  try {
+    await updateDoc(doc(db, "students", studentUid), {
+      fullName: cleanName,
+      schoolNo: cleanNo,
+      classId: cleanClass,
+      updatedAt: serverTimestamp()
+    });
+    try {
+      await setDoc(doc(db, "users", studentUid), {
+        fullName: cleanName,
+        classId: cleanClass
+      }, { merge: true });
+    } catch {}
+
+    // Mevcut sınav kayıtlarındaki isim ve şube bilgisini de senkronize et
+    const stuAttempts = adminState.attempts.filter((a) => a.studentUid === studentUid);
+    const updatedTests = new Set();
+    for (const att of stuAttempts) {
+      await updateDoc(doc(db, "testAttempts", att.id), {
+        studentName: cleanName,
+        classId: cleanClass
+      });
+      try { await updateDoc(doc(db, "studentAnswers", att.id), { classId: cleanClass }); } catch {}
+      updatedTests.add(att.testId);
+    }
+    for (const tid of updatedTests) {
+      try {
+        await setDoc(doc(db, "completedTests", `${tid}_${studentUid}`), { classId: cleanClass }, { merge: true });
+      } catch {}
+    }
+    try {
+      const sumRef = doc(db, "studentSummaries", studentUid);
+      const sumSnap = await getDoc(sumRef);
+      if (sumSnap.exists()) {
+        await updateDoc(sumRef, { classId: cleanClass });
+      }
+    } catch {}
+
+    await loadAllAdminData();
+    showToast(`${cleanName} (${cleanClass}) bilgileri başarıyla güncellendi.`);
+    return true;
+  } catch (err) {
+    console.error(err);
+    showToast("Güncelleme hatası: " + err.message, "err");
+    return false;
+  } finally {
+    setLoading(false);
+  }
+}
+
+export async function regenerateSingleStudentCode(studentUid, reopenModal = false) {
+  const stu = adminState.students.find((s) => s.uid === studentUid);
+  if (!stu) return null;
+  const onay = confirm(
+    `${stu.fullName} (${stu.classId}) öğrencisinin erişim kodu YENİLENECEK.\n\n` +
+    `• Eski kod (${stu.accessCode}) anında geçersiz olacak.\n` +
+    `• Tüm sınav sonuçları, yoklama ve davranış kayıtları KORUNACAK.\n\nDevam edilsin mi?`
+  );
+  if (!onay) return null;
+
+  const existingCodes = new Set(adminState.students.map((s) => normalizeCode(s.accessCode)));
+  const newCode = generateUniqueAccessCode(stu.classId, existingCodes);
+  const newNorm = normalizeCode(newCode);
+  const oldUid = stu.uid;
+
+  setLoading(true, `${stu.fullName} için yeni kod oluşturuluyor...`);
+  try {
+    const { uid: newUid } = await provisionStudentAuthAccount(newNorm);
+
+    await setDoc(doc(db, "students", newUid), {
+      fullName: stu.fullName,
+      schoolNo: stu.schoolNo || "",
+      classId: stu.classId,
+      accessCode: newCode,
+      active: true,
+      createdAt: stu.createdAt || serverTimestamp(),
+      codeUpdatedAt: serverTimestamp()
+    });
+    await setDoc(doc(db, "users", newUid), {
+      role: "student",
+      classId: stu.classId,
+      fullName: stu.fullName,
+      createdAt: serverTimestamp()
+    });
+
+    const stuAttempts = adminState.attempts.filter((a) => a.studentUid === oldUid);
+    const migratedTests = new Set();
+    for (const att of stuAttempts) {
+      await updateDoc(doc(db, "testAttempts", att.id), { studentUid: newUid });
+      try { await updateDoc(doc(db, "studentAnswers", att.id), { studentUid: newUid }); } catch {}
+      migratedTests.add(att.testId);
+    }
+
+    for (const tid of migratedTests) {
+      const oldLockRef = doc(db, "completedTests", `${tid}_${oldUid}`);
+      const oldLockSnap = await getDoc(oldLockRef);
+      if (oldLockSnap.exists()) {
+        await setDoc(doc(db, "completedTests", `${tid}_${newUid}`), {
+          ...oldLockSnap.data(),
+          studentUid: newUid
+        });
+        await deleteDoc(oldLockRef);
+      }
+    }
+
+    for (const sess of adminState.classroomSessions) {
+      if (sess.records && sess.records[oldUid]) {
+        const updatedRecords = { ...sess.records };
+        updatedRecords[newUid] = updatedRecords[oldUid];
+        delete updatedRecords[oldUid];
+        await updateDoc(doc(db, "classroomSessions", sess.id), { records: updatedRecords });
+      }
+    }
+
+    try {
+      const oldSumRef = doc(db, "studentSummaries", oldUid);
+      const oldSumSnap = await getDoc(oldSumRef);
+      if (oldSumSnap.exists()) {
+        await setDoc(doc(db, "studentSummaries", newUid), { ...oldSumSnap.data(), studentUid: newUid });
+        await deleteDoc(oldSumRef);
+      }
+    } catch {}
+
+    await deleteDoc(doc(db, "students", oldUid));
+    try { await deleteDoc(doc(db, "users", oldUid)); } catch {}
+
+    await loadAllAdminData();
+    showToast(`${stu.fullName} yeni kodu: ${newCode} (Eski kod iptal edildi)`);
+    if (reopenModal) openStudentDetailModal(newUid);
+    return { newUid, newCode };
+  } catch (err) {
+    console.error("Tekil kod yenileme hatası:", err);
+    showToast("Kod yenilenemedi: " + err.message, "err");
+    return null;
+  } finally {
+    setLoading(false);
+  }
+}
+
 export async function deleteAttemptsByIds(attemptIds) {
   const uniqueIds = [...new Set((attemptIds || []).filter(Boolean))];
   if (!uniqueIds.length) return false;
@@ -424,34 +616,116 @@ export function openStudentDetailModal(studentUid) {
   const stuEvals = adminState.evaluatedAttempts.filter((e) => e.studentUid === studentUid);
   const agg = aggregateEvaluations(stuEvals);
   const clsPerf = computeClassroomPerformance(stu.classId).find((x) => x.student.uid === studentUid);
+  const latestEv = stuEvals[0] || null;
 
   const html = `
     <div class="space-y-5">
-      <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-3">
-        <div>
-          <div class="text-xs font-extrabold text-teal-700">${escapeHtml(stu.classId)} ${stu.schoolNo ? `• No: ${escapeHtml(stu.schoolNo)}` : ""}</div>
-          <div class="text-xl font-black text-slate-900">${escapeHtml(stu.fullName)}</div>
-          <div class="text-xs font-bold text-slate-500 mt-0.5">Erişim Kodu: <span class="px-2 py-0.5 rounded bg-teal-100 text-teal-900 font-black tracking-wider">${escapeHtml(stu.accessCode)}</span></div>
+      <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <div class="text-xs font-extrabold text-teal-700">${escapeHtml(stu.classId)} ${stu.schoolNo ? `• No: ${escapeHtml(stu.schoolNo)}` : ""}</div>
+            <div class="text-xl font-black text-slate-900">${escapeHtml(stu.fullName)}</div>
+            <div class="text-xs font-bold text-slate-500 mt-0.5">Erişim Kodu: <span class="px-2 py-0.5 rounded bg-teal-100 text-teal-900 font-black tracking-wider">${escapeHtml(stu.accessCode)}</span></div>
+          </div>
+          <div class="flex gap-2 text-center">
+            <div class="px-3.5 py-2 rounded-xl bg-white border border-slate-200"><div class="text-lg font-black text-teal-700">${stuEvals.length}</div><div class="text-[10px] font-bold text-slate-500">Sınav</div></div>
+            <div class="px-3.5 py-2 rounded-xl bg-white border border-slate-200"><div class="text-lg font-black text-indigo-700">%${agg.avgScore}</div><div class="text-[10px] font-bold text-slate-500">Ort.</div></div>
+            <div class="px-3.5 py-2 rounded-xl bg-white border border-slate-200"><div class="text-lg font-black text-amber-700">${clsPerf?.suggestedScore ?? "-"}</div><div class="text-[10px] font-bold text-slate-500">Sınıf İçi</div></div>
+          </div>
         </div>
-        <div class="flex gap-2 text-center">
-          <div class="px-3.5 py-2 rounded-xl bg-white border border-slate-200"><div class="text-lg font-black text-teal-700">${stuEvals.length}</div><div class="text-[10px] font-bold text-slate-500">Sınav</div></div>
-          <div class="px-3.5 py-2 rounded-xl bg-white border border-slate-200"><div class="text-lg font-black text-indigo-700">%${agg.avgScore}</div><div class="text-[10px] font-bold text-slate-500">Ort.</div></div>
-          <div class="px-3.5 py-2 rounded-xl bg-white border border-slate-200"><div class="text-lg font-black text-amber-700">${clsPerf?.suggestedScore ?? "-"}</div><div class="text-[10px] font-bold text-slate-500">Sınıf İçi</div></div>
+
+        <!-- HIZLI YÖNETİM BUTONLARI -->
+        <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-200/80">
+          <button id="btn-stu-edit-toggle" type="button" class="px-3 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-xs">✏️ İsim / No / Şube Düzenle</button>
+          <button id="btn-stu-copy-parent" type="button" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs">💬 Veliye Özet Kopyala</button>
+          <button id="btn-stu-regen-code" type="button" class="px-3 py-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-extrabold text-xs">🔄 Kod Yenile</button>
         </div>
+
+        <!-- SATIR İÇİ DÜZENLEME FORMU -->
+        <form id="stu-inline-edit-form" class="hidden p-3.5 rounded-xl bg-white border-2 border-teal-200 space-y-3">
+          <div class="text-xs font-black text-teal-900">Öğrenci Bilgilerini Güncelle (Sınav ve takip kayıtları korunur)</div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs">
+            <div class="sm:col-span-2">
+              <label class="block font-extrabold text-slate-600 mb-1">Ad Soyad</label>
+              <input id="edit-stu-name" type="text" required value="${escapeHtml(stu.fullName)}" class="w-full px-3 py-2 rounded-xl border-2 border-slate-200 font-bold text-slate-800" />
+            </div>
+            <div>
+              <label class="block font-extrabold text-slate-600 mb-1">Okul No</label>
+              <input id="edit-stu-no" type="text" value="${escapeHtml(stu.schoolNo || "")}" class="w-full px-3 py-2 rounded-xl border-2 border-slate-200 font-bold text-slate-800" />
+            </div>
+            <div class="sm:col-span-3">
+              <label class="block font-extrabold text-slate-600 mb-1">Sınıf / Şube</label>
+              <select id="edit-stu-class" class="w-full px-3 py-2 rounded-xl border-2 border-slate-200 font-bold text-slate-800 bg-white">
+                ${CLASSES.map((c) => `<option value="${escapeHtml(c)}" ${stu.classId === c ? "selected" : ""}>${escapeHtml(c)}</option>`).join("")}
+              </select>
+            </div>
+          </div>
+          <div class="flex justify-end gap-2">
+            <button id="btn-stu-edit-cancel" type="button" class="px-3 py-1.5 rounded-lg bg-slate-100 text-slate-700 font-bold text-xs">İptal</button>
+            <button type="submit" class="px-4 py-1.5 rounded-lg bg-teal-700 hover:bg-teal-800 text-white font-black text-xs">💾 Değişiklikleri Kaydet</button>
+          </div>
+        </form>
       </div>
+
       ${clsPerf && clsPerf.sessionCount > 0 ? `<div class="p-4 rounded-2xl bg-indigo-50/60 border border-indigo-200 text-xs space-y-1"><div class="font-black text-indigo-900">Sınıf İçi Takip Özeti (${clsPerf.sessionCount} oturum)</div><div class="font-semibold text-slate-700">Yoklama: <strong>${clsPerf.varCount} Var</strong>, ${clsPerf.yokCount} Yok, ${clsPerf.gecCount} Geç • Ödev: <strong>${clsPerf.hwDone} Yaptı</strong>, ${clsPerf.hwPartial} Eksik, ${clsPerf.hwMissing} Yapmadı • Davranış Net: <strong>${clsPerf.netPts >= 0 ? "+" : ""}${clsPerf.netPts}</strong></div></div>` : ""}
       <div class="space-y-2">
         <h4 class="font-black text-slate-900 text-sm">Geçmiş Sınav Girişimleri</h4>
         ${stuEvals.length === 0 ? `<div class="text-xs text-slate-500">Kayıt yok.</div>` : stuEvals.map((ev) => `
           <div class="p-3 rounded-xl border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div><div class="font-black text-slate-900">${escapeHtml(ev.testTitle)} (#${ev.attemptNumber})</div><div class="text-slate-500 font-semibold">${formatDateTr(ev.submittedAt)} • ${ev.correct}D / ${ev.wrong}Y / ${ev.blank}B</div></div>
+            <div>
+              <div class="font-black text-slate-900">${escapeHtml(ev.testTitle)} (#${ev.attemptNumber}) ${ev.isFastSolve ? `<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black">⚡ Hızlı Çözüm</span>` : ""}</div>
+              <div class="text-slate-500 font-semibold">${formatDateTr(ev.submittedAt)} • ${ev.correct}D / ${ev.wrong}Y / ${ev.blank}B • ⏱ ${formatDuration(ev.durationSeconds)}</div>
+            </div>
             <div class="flex items-center gap-1.5"><span class="px-2.5 py-1 rounded-lg border font-black ${pctColor(ev.percent)}">${ev.score} Puan</span><button type="button" data-open-attempt="${escapeHtml(ev.id)}" class="px-3 py-1.5 rounded-lg bg-teal-700 text-white font-bold">İncele</button><button type="button" data-del-attempt="${escapeHtml(ev.id)}" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-bold" title="Bu denemeyi sil">🗑️</button></div>
           </div>`).join("")}
       </div>
     </div>`;
   openModal(`Öğrenci Profili – ${stu.fullName}`, html);
-  $("admin-modal-body").querySelectorAll("[data-open-attempt]").forEach((btn) => btn.addEventListener("click", () => openAttemptDetailModal(btn.dataset.openAttempt)));
-  $("admin-modal-body").querySelectorAll("[data-del-attempt]").forEach((btn) => btn.addEventListener("click", async () => {
+
+  const modalBody = $("admin-modal-body");
+  const editForm = modalBody.querySelector("#stu-inline-edit-form");
+  modalBody.querySelector("#btn-stu-edit-toggle")?.addEventListener("click", () => editForm.classList.toggle("hidden"));
+  modalBody.querySelector("#btn-stu-edit-cancel")?.addEventListener("click", () => editForm.classList.add("hidden"));
+  editForm?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const ok = await updateStudentProfile(studentUid, {
+      fullName: modalBody.querySelector("#edit-stu-name").value,
+      schoolNo: modalBody.querySelector("#edit-stu-no").value,
+      classId: modalBody.querySelector("#edit-stu-class").value
+    });
+    if (ok) openStudentDetailModal(studentUid);
+  });
+
+  modalBody.querySelector("#btn-stu-copy-parent")?.addEventListener("click", () => {
+    const lines = [
+      `Sayın Velimiz,`,
+      ``,
+      `Öğrencimiz *${stu.fullName}* (${stu.classId}) için Din Kültürü ve Ahlak Bilgisi dersi güncel durum özeti:`,
+      ``
+    ];
+    if (latestEv) {
+      lines.push(`📝 *Son Test:* ${latestEv.testTitle}`);
+      lines.push(`🏆 *Sonuç:* ${latestEv.score} Puan (${latestEv.correct} Doğru, ${latestEv.wrong} Yanlış, ${latestEv.blank} Boş)`);
+      if (stuEvals.length > 1) lines.push(`📊 *Genel Sınav Ortalaması:* %${agg.avgScore} (${stuEvals.length} sınav)`);
+    } else {
+      lines.push(`📝 *Sınav Durumu:* Henüz tamamlanan çevrim içi test bulunmuyor.`);
+    }
+    if (clsPerf && clsPerf.sessionCount > 0) {
+      lines.push(`📋 *Sınıf İçi Takip:* ${clsPerf.varCount} Var / ${clsPerf.yokCount} Yok / ${clsPerf.gecCount} Geç • Ödev: ${clsPerf.hwPercent !== null ? `%${clsPerf.hwPercent}` : "-"} • Davranış Net: ${clsPerf.netPts >= 0 ? "+" : ""}${clsPerf.netPts}`);
+      if (clsPerf.notes.length) {
+        lines.push(`💬 *Son Öğretmen Notu:* ${clsPerf.notes[0]}`);
+      }
+    }
+    lines.push(``, `İlginiz ve desteğiniz için teşekkür ederim.`, `*DKAB Öğretmeni*`);
+    copyToClipboard(lines.join("\n"), "Veli mesajı panoya kopyalandı! WhatsApp'a yapıştırabilirsiniz.");
+  });
+
+  modalBody.querySelector("#btn-stu-regen-code")?.addEventListener("click", () => {
+    regenerateSingleStudentCode(studentUid, true);
+  });
+
+  modalBody.querySelectorAll("[data-open-attempt]").forEach((btn) => btn.addEventListener("click", () => openAttemptDetailModal(btn.dataset.openAttempt)));
+  modalBody.querySelectorAll("[data-del-attempt]").forEach((btn) => btn.addEventListener("click", async () => {
     const ev = adminState.evaluatedAttempts.find((x) => x.id === btn.dataset.delAttempt);
     if (!ev) return;
     if (!confirm(`${ev.studentName} – ${ev.testTitle} (#${ev.attemptNumber}) kaydını silmek istediğinize emin misiniz?`)) return;
@@ -466,7 +740,10 @@ export function openAttemptDetailModal(attemptId) {
   const html = `
     <div class="space-y-4">
       <div class="p-4 rounded-2xl geo-bg text-white flex flex-wrap items-center justify-between gap-3">
-        <div><div class="text-xs font-bold text-teal-100">${escapeHtml(ev.classId)} • ${formatDateTr(ev.submittedAt)}</div><div class="text-lg font-black">${escapeHtml(ev.studentName)} – ${escapeHtml(ev.testTitle)}</div></div>
+        <div>
+          <div class="text-xs font-bold text-teal-100">${escapeHtml(ev.classId)} • ${formatDateTr(ev.submittedAt)} • ⏱ ${formatDuration(ev.durationSeconds)} ${ev.isFastSolve ? "• ⚡ Hızlı Çözüm" : ""}</div>
+          <div class="text-lg font-black">${escapeHtml(ev.studentName)} – ${escapeHtml(ev.testTitle)}</div>
+        </div>
         <button id="btn-modal-del-attempt" type="button" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs shadow">🗑️ Bu Kaydı Sil</button>
       </div>
       <div class="grid grid-cols-5 gap-2 text-center text-xs">

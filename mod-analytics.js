@@ -2,6 +2,7 @@ import {
   adminState, CLASSES, BLOOM_ORDER, PLATFORM_TITLE,
   getLatestAttemptsForTest, aggregateEvaluations, computeClassroomPerformance,
   openStudentDetailModal, openAttemptDetailModal, deleteAttemptsByIds, navigateTo, registerChart,
+  copyToClipboard, showToast,
   escapeHtml, formatDateTr, formatDuration, pctColor, barColor, triggerPrintHtml
 } from "./admin-core.js";
 
@@ -112,8 +113,8 @@ function renderOverview(root) {
     <div class="bg-amber-50 border border-amber-200 rounded-3xl p-6 text-sm font-bold text-amber-950 space-y-2">
       <div>🚀 Başlamak için iki hızlı adım:</div>
       <ol class="list-decimal list-inside space-y-1 text-xs sm:text-sm font-semibold">
-        <li><strong>3. Öğrenciler & Kodlar</strong> menüsünden 5/A–5/D sınıf listelerinizi kopyala-yapıştır ile ekleyin.</li>
-        <li><strong>4. Test Yönetimi</strong> menüsünden <code>test1-dkab-522-namaz-rekatlari-cemaat.json</code> dosyasını yükleyip yayınlayın.</li>
+        <li><strong>3. Öğrenciler & Kodlar</strong> menüsünden sınıf listelerinizi kopyala-yapıştır ile ekleyin.</li>
+        <li><strong>4. Test Yönetimi</strong> menüsünden test JSON dosyasını yükleyip yayınlayın.</li>
       </ol>
     </div>`}
 
@@ -133,7 +134,7 @@ function renderOverview(root) {
                   <td class="py-2 font-bold text-teal-800">${escapeHtml(ev.classId)}</td>
                   <td class="py-2 text-slate-700">${escapeHtml(ev.testTitle)}</td>
                   <td class="py-2 font-bold">${ev.correct}D / ${ev.wrong}Y / ${ev.blank}B</td>
-                  <td class="py-2"><button type="button" data-open-att="${escapeHtml(ev.id)}" class="px-2 py-0.5 rounded border font-black ${pctColor(ev.percent)}">${ev.score}</button></td>
+                  <td class="py-2"><button type="button" data-open-att="${escapeHtml(ev.id)}" class="px-2 py-0.5 rounded border font-black ${pctColor(ev.percent)}">${ev.score}</button>${ev.isFastSolve ? ` <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-black" title="2 dakikanın altında çözüldü">⚡</span>` : ""}</td>
                   <td class="py-2 text-right text-xs text-slate-500">${formatDateTr(ev.submittedAt)}</td>
                 </tr>`).join("")}
             </tbody>
@@ -162,7 +163,7 @@ function renderOverview(root) {
 }
 
 // ============================================================================
-// 2. SINIFLARIM (Şube Kartları + Öğrenci Listesi + En Çok Yanlış Yapılanlar)
+// 2. SINIFLARIM (Şube Kartları + Öğrenci Listesi + Çözmeyenleri Kopyala)
 // ============================================================================
 
 function printClassAnalysisPdf(targetClasses, testId) {
@@ -188,7 +189,6 @@ function printClassAnalysisPdf(targetClasses, testId) {
     if (testId) {
       evals.forEach((e) => { evalByStu[e.studentUid] = e; });
     } else {
-      // Tüm testler seçiliyse öğrenci bazlı ortalama hesapla
       const grouped = {};
       evals.forEach((e) => {
         if (!grouped[e.studentUid]) grouped[e.studentUid] = [];
@@ -229,7 +229,6 @@ function printClassAnalysisPdf(targetClasses, testId) {
 
     return `
       <div style="font-family: 'Nunito', 'DejaVu Sans', system-ui, sans-serif; color: #0f172a; padding: 4px; ${pageIdx > 0 ? "page-break-before: always; break-before: page;" : ""}">
-        <!-- ÜST BAŞLIK -->
         <div style="display:flex; justify-content:space-between; align-items:center; border-bottom:3px solid #0f766e; padding-bottom:10px; margin-bottom:12px;">
           <div style="display:flex; align-items:center; gap:10px;">
             <div style="background:#0f766e; color:#ffffff; font-size:18px; font-weight:900; padding:7px 14px; border-radius:10px; text-align:center; line-height:1.1;">
@@ -249,7 +248,6 @@ function printClassAnalysisPdf(targetClasses, testId) {
           </div>
         </div>
 
-        <!-- 4'LÜ ÖZET KARTLARI -->
         <div style="display:grid; grid-template-columns: repeat(4, 1fr); gap:8px; margin-bottom:12px;">
           <div style="background:#f0fdfa; border:1px solid #99f6e4; border-radius:8px; padding:8px; text-align:center;">
             <div style="font-size:8px; font-weight:800; color:#0f766e;">SINIF ORTALAMASI</div>
@@ -273,7 +271,6 @@ function printClassAnalysisPdf(targetClasses, testId) {
           </div>
         </div>
 
-        <!-- ÖĞRENCİ BAŞARI SIRALAMA TABLOSU -->
         <table style="width:100%; border-collapse:collapse; font-size:9.3px; margin-bottom:12px;">
           <thead>
             <tr style="background:#0f766e; color:#ffffff;">
@@ -313,7 +310,6 @@ function printClassAnalysisPdf(targetClasses, testId) {
           </tbody>
         </table>
 
-        <!-- EN ÇOK YANLIŞ YAPILAN SORULAR & SÜREÇ/BLOOM ÖZETİ -->
         <div style="display:grid; grid-template-columns: 1.3fr 1fr; gap:10px; margin-bottom:12px; page-break-inside:avoid;">
           <div style="background:#fff1f2; border:1px solid #fecdd3; border-radius:8px; padding:8px 10px;">
             <div style="font-size:9.5px; font-weight:900; color:#9f1239; margin-bottom:4px;">⚠️ En Çok Yanlış / Boş Yapılan Sorular</div>
@@ -338,7 +334,6 @@ function printClassAnalysisPdf(targetClasses, testId) {
           </div>
         </div>
 
-        <!-- ALT BİLGİ & İMZA -->
         <div style="display:flex; justify-content:space-between; align-items:flex-end; border-top:1.5px solid #cbd5e1; padding-top:8px; font-size:8.2px; color:#64748b;">
           <div>
             <div><strong>DKAB Akademi Ölçme ve Değerlendirme Sistemi</strong> • ${escapeHtml(clsName)} Şubesi Başarı Sıralaması</div>
@@ -359,6 +354,7 @@ function printClassAnalysisPdf(targetClasses, testId) {
 function renderClasses(root) {
   const testId = adminState.ui.selectedTestId || adminState.tests[0]?.id || "";
   const activeDetailClass = adminState.ui.selectedClassDetail;
+  const selectedTestObj = adminState.tests.find((t) => t.id === testId);
 
   const cardsHtml = CLASSES.map((cls) => {
     const roster = adminState.students.filter((s) => s.classId === cls && s.active !== false);
@@ -389,11 +385,13 @@ function renderClasses(root) {
   }).join("");
 
   let detailHtml = "";
+  let unsolvedForDetail = [];
   if (activeDetailClass) {
     const roster = adminState.students.filter((s) => s.classId === activeDetailClass && s.active !== false);
     const evals = testId ? getLatestAttemptsForTest(testId, activeDetailClass) : adminState.evaluatedAttempts.filter((e) => e.classId === activeDetailClass);
     const evalByStu = {};
     evals.forEach((e) => { evalByStu[e.studentUid] = e; });
+    unsolvedForDetail = roster.filter((s) => !evalByStu[s.uid]);
     const agg = aggregateEvaluations(evals);
     const mostMissed = [...agg.items].sort((a, b) => b.wrongRate - a.wrongRate).slice(0, 5);
 
@@ -402,9 +400,10 @@ function renderClasses(root) {
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-slate-100 pb-3">
           <div>
             <h3 class="text-xl font-black text-slate-900">${escapeHtml(activeDetailClass)} Sınıfı Ayrıntılı Analizi</h3>
-            <p class="text-xs font-semibold text-slate-500">Öğrenci adına tıklayarak kişisel analiz ekranını ve geçmiş sınavlarını açabilirsiniz.</p>
+            <p class="text-xs font-semibold text-slate-500">Öğrenci adına tıklayarak kişisel analiz ekranını, düzenlemeyi ve veli özetini açabilirsiniz.</p>
           </div>
           <div class="flex flex-wrap gap-2">
+            <button id="btn-copy-unsolved" type="button" class="px-3.5 py-1.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white text-xs font-extrabold shadow">📋 Çözmeyenleri Kopyala (${unsolvedForDetail.length})</button>
             <button id="btn-print-single-cls-pdf" type="button" class="px-3.5 py-1.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white text-xs font-extrabold shadow">🖨️ ${escapeHtml(activeDetailClass)} A4 PDF Raporu</button>
             <button id="btn-close-cls-detail" type="button" class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 text-xs font-extrabold">Kapat ✕</button>
           </div>
@@ -455,7 +454,7 @@ function renderClasses(root) {
                     <td class="py-2.5 font-extrabold"><button type="button" data-open-stu="${escapeHtml(s.uid)}" class="text-slate-900 hover:text-teal-700 hover:underline">${escapeHtml(s.fullName)}</button></td>
                     <td class="py-2.5">${ev ? `<span class="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-black">✓ Çözdü</span>` : `<span class="px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[11px] font-black">○ Çözmedi</span>`}</td>
                     <td class="py-2.5 font-bold">${ev ? `${ev.correct}D / ${ev.wrong}Y / ${ev.blank}B` : "-"}</td>
-                    <td class="py-2.5">${ev ? `<span class="px-2 py-0.5 rounded border font-black ${pctColor(ev.percent)}">${ev.score}</span>` : "-"}</td>
+                    <td class="py-2.5">${ev ? `<span class="px-2 py-0.5 rounded border font-black ${pctColor(ev.percent)}">${ev.score}</span>${ev.isFastSolve ? ` <span class="px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 text-[10px] font-black" title="2 dakikanın altında çözüldü">⚡</span>` : ""}` : "-"}</td>
                     <td class="py-2.5 text-right"><button type="button" data-open-stu="${escapeHtml(s.uid)}" class="px-3 py-1 rounded-lg bg-teal-50 text-teal-800 font-bold text-xs hover:bg-teal-100">Kişisel Analiz →</button></td>
                   </tr>`;
               }).join("")}
@@ -483,13 +482,29 @@ function renderClasses(root) {
     el.addEventListener("click", () => { adminState.ui.selectedClassDetail = el.dataset.selectClass; renderClasses(root); });
   });
   root.querySelector("#btn-close-cls-detail")?.addEventListener("click", () => { adminState.ui.selectedClassDetail = null; renderClasses(root); });
+  root.querySelector("#btn-copy-unsolved")?.addEventListener("click", () => {
+    if (!unsolvedForDetail.length) {
+      showToast(`Harika! ${activeDetailClass} sınıfında bu testi çözmeyen öğrenci yok.`);
+      return;
+    }
+    const testTitle = selectedTestObj ? selectedTestObj.title : "Atanan Test";
+    const lines = [
+      `📢 *${activeDetailClass} – ${testTitle}*`,
+      `Henüz testi tamamlamayan öğrencilerimiz (${unsolvedForDetail.length} kişi):`,
+      ``,
+      ...unsolvedForDetail.map((s, idx) => `${idx + 1}. ${s.fullName}`),
+      ``,
+      `Lütfen en kısa sürede DKAB Akademi üzerinden testimizi tamamlayalım.`
+    ];
+    copyToClipboard(lines.join("\n"), `${activeDetailClass} çözmeyenler listesi (${unsolvedForDetail.length} kişi) kopyalandı!`);
+  });
   root.querySelector("#btn-print-single-cls-pdf")?.addEventListener("click", () => { if (activeDetailClass) printClassAnalysisPdf([activeDetailClass], testId); });
   root.querySelector("#btn-print-all-cls-pdf")?.addEventListener("click", () => { printClassAnalysisPdf(CLASSES, testId); });
   root.querySelectorAll("[data-open-stu]").forEach((b) => b.addEventListener("click", () => openStudentDetailModal(b.dataset.openStu)));
 }
 
 // ============================================================================
-// 5. SINAV SONUÇLARI (Tüm Girişimler + Seçerek Silme)
+// 5. SINAV SONUÇLARI (Tüm Girişimler + Seçerek Silme + Hızlı Çözüm Uyarısı)
 // ============================================================================
 function renderResults(root) {
   const testId = adminState.ui.selectedTestId || "";
@@ -499,7 +514,7 @@ function renderResults(root) {
   root.innerHTML = `
     <div>
       <h2 class="text-2xl font-black text-slate-900">Sınav Sonuçları (Tüm Girişimler)</h2>
-      <p class="text-xs sm:text-sm text-slate-500 font-semibold">Öğrencilerin tüm denemeleri listelenir. İstenmeyen veya yarım bırakılmış kayıtları tek tek ya da seçerek silebilirsiniz.</p>
+      <p class="text-xs sm:text-sm text-slate-500 font-semibold">Öğrencilerin tüm denemeleri listelenir. 2 dakikanın altında bitirilen testler <strong>⚡ Hızlı</strong> uyarısıyla işaretlenir.</p>
     </div>
     ${renderTestFilterBar(testId, true, cls)}
     <section class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm space-y-3">
@@ -528,7 +543,10 @@ function renderResults(root) {
                   <td class="py-2.5 text-slate-500 font-bold">#${ev.attemptNumber}</td>
                   <td class="py-2.5 font-bold">${ev.correct}D / ${ev.wrong}Y / ${ev.blank}B</td>
                   <td class="py-2.5"><span class="px-2.5 py-0.5 rounded border font-black ${pctColor(ev.percent)}">${ev.score} (%${ev.percent})</span></td>
-                  <td class="py-2.5 text-slate-500 font-semibold">${formatDuration(ev.durationSeconds)}</td>
+                  <td class="py-2.5 text-slate-500 font-semibold whitespace-nowrap">
+                    ${formatDuration(ev.durationSeconds)}
+                    ${ev.isFastSolve ? `<span class="ml-1 px-1.5 py-0.5 rounded bg-amber-100 text-amber-900 border border-amber-300 text-[10px] font-black" title="2 dakikanın altında bitirildi">⚡ Hızlı</span>` : ""}
+                  </td>
                   <td class="py-2.5 text-slate-500 text-xs">${formatDateTr(ev.submittedAt)}</td>
                   <td class="py-2.5 text-right whitespace-nowrap">
                     <div class="inline-flex items-center gap-1.5">
@@ -732,7 +750,7 @@ function renderBloom(root) {
 }
 
 // ============================================================================
-// 9. SINIFLAR ARASI KARŞILAŞTIRMA (YALNIZCA AYNI TEST ÜZERİNDEN)
+// 9. SINIFLAR ARASI KARŞILAŞTIRMA
 // ============================================================================
 function renderCompare(root) {
   const testId = adminState.ui.selectedTestId || adminState.tests[0]?.id || "";
@@ -765,7 +783,6 @@ function renderCompare(root) {
 
     ${renderTestFilterBar(testId, false, "ALL", true)}
 
-    <!-- Participation Notice Strip -->
     <div class="grid grid-cols-2 lg:grid-cols-4 gap-3">
       ${classStats.map((cs) => `
         <div class="bg-white rounded-2xl p-4 border border-slate-200 shadow-sm">
@@ -788,7 +805,6 @@ function renderCompare(root) {
       <div class="h-72"><canvas id="cmp-bloom"></canvas></div>
     </div>
 
-    <!-- Question-by-Question Comparison Table -->
     <section class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm space-y-3">
       <h3 class="font-black text-slate-900">4. Soru Bazında Şube Başarı Karşılaştırma Tablosu (S1–S${allQuestions.length})</h3>
       <div class="overflow-x-auto">
@@ -819,7 +835,6 @@ function renderCompare(root) {
 
   bindFilterBar(root, "compare", true);
 
-  // Chart 1: General + Outcomes
   registerChart(new Chart(root.querySelector("#cmp-general"), {
     type: "bar",
     data: {
@@ -834,7 +849,6 @@ function renderCompare(root) {
     options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 100, ticks: { callback: (v) => `%${v}` } } } }
   }));
 
-  // Chart 2: Process Components
   registerChart(new Chart(root.querySelector("#cmp-process"), {
     type: "bar",
     data: {
@@ -849,7 +863,6 @@ function renderCompare(root) {
     options: { responsive: true, maintainAspectRatio: false, scales: { y: { beginAtZero: true, max: 100, ticks: { callback: (v) => `%${v}` } } } }
   }));
 
-  // Chart 3: Bloom Levels
   registerChart(new Chart(root.querySelector("#cmp-bloom"), {
     type: "bar",
     data: {
