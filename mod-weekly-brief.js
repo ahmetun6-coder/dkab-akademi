@@ -252,21 +252,25 @@ export function renderWeeklyBriefModule(root) {
             </div>
           </div>
 
-          <div class="space-y-1.5 text-xs pt-1">
+          <div class="space-y-2 text-xs pt-1">
             <div class="flex flex-wrap items-center justify-between gap-2">
               <span class="font-black text-slate-700">Hangi Sınıflarda Görünsün?</span>
-              <div class="flex gap-1.5">
-                <button type="button" id="btn-res-cls-all" class="px-2 py-0.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-[11px]">Tümü</button>
-                <button type="button" id="btn-res-cls-none" class="px-2 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px]">Temizle</button>
+              <div class="flex flex-wrap gap-1.5">
+                ${getGradesFromClasses().map((g) => `
+                  <button type="button" data-res-quick-grade="${escapeHtml(g)}" class="px-2.5 py-1 rounded-lg bg-teal-100 hover:bg-teal-200 text-teal-900 font-black text-[11px]">🎯 Sadece ${escapeHtml(g)}. Sınıflar</button>
+                `).join("")}
+                <button type="button" data-res-quick-grade="ALL" class="px-2.5 py-1 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-[11px]">Tümü</button>
+                <button type="button" data-res-quick-grade="NONE" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px]">Temizle</button>
               </div>
             </div>
             <div class="flex flex-wrap gap-2">
-              ${activeBriefClasses.map((c) => `
+              ${CLASSES.map((c) => `
                 <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-extrabold cursor-pointer hover:border-teal-400">
-                  <input type="checkbox" class="wb-res-cls-chk accent-teal-700" value="${escapeHtml(c)}" checked />
+                  <input type="checkbox" class="wb-res-cls-chk accent-teal-700" value="${escapeHtml(c)}" ${activeBriefClasses.includes(c) ? "checked" : ""} />
                   <span>${escapeHtml(c)}</span>
                 </label>`).join("")}
             </div>
+            <div class="text-[11px] text-slate-500 font-semibold">Seçtiğiniz tüm şubelerin (4, 5, 6...) kendi haftalık kartına otomatik eklenir; o sınıfın haftalık kartı yoksa otomatik oluşturulur.</div>
           </div>
 
           <div class="flex flex-wrap items-center gap-3 text-xs">
@@ -590,15 +594,70 @@ export function renderWeeklyBriefModule(root) {
       fileData: pendingUploadFile ? pendingUploadFile.dataUrl : ""
     };
 
-    const nextList = [...activeResources, newItem];
-    await saveResourcesArray(activeResBrief.id, nextList, `✓ "${title}" haftalık konuya eklendi!`);
+    // Seçilen sınıfları kendi haftalık içeriklerine göre grupla (4, 5, 6... otomatik yönlendirme)
+    const briefGroups = new Map(); // briefId -> { brief, classes: [] }
+    const missingByGrade = new Map(); // grade -> classes[]
+
+    selectedResClasses.forEach((cls) => {
+      let target = null;
+      if (activeResBrief && Array.isArray(activeResBrief.classes) && activeResBrief.classes.includes(cls)) {
+        target = activeResBrief;
+      } else {
+        target = findLatestBriefForClass(briefs, cls);
+      }
+      if (target) {
+        if (!briefGroups.has(target.id)) briefGroups.set(target.id, { brief: target, classes: [] });
+        briefGroups.get(target.id).classes.push(cls);
+      } else {
+        const g = getGradeFromClass(cls);
+        if (!missingByGrade.has(g)) missingByGrade.set(g, []);
+        missingByGrade.get(g).push(cls);
+      }
+    });
+
+    setLoading(true, "Materyal seçili sınıflara ekleniyor...");
+    try {
+      for (const [bId, grp] of briefGroups.entries()) {
+        const curList = Array.isArray(grp.brief.resources) ? grp.brief.resources : [];
+        const itemForBrief = { ...newItem, targetClasses: grp.classes };
+        await setDoc(doc(db, "weeklyBriefs", bId), {
+          resources: [...curList, itemForBrief],
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+      }
+      for (const [grade, clsList] of missingByGrade.entries()) {
+        const autoId = `hafta-etkinlik-${grade}-sinif`;
+        const itemForGrade = { ...newItem, targetClasses: clsList };
+        await setDoc(doc(db, "weeklyBriefs", autoId), {
+          weekId: autoId,
+          weekNumber: 1,
+          title: `${grade}. Sınıf Haftalık Etkinlik ve Ödevler`,
+          outcomeCode: "",
+          classes: clsList,
+          spotlightByClass: {},
+          branches: [],
+          resources: [itemForGrade],
+          published: true,
+          updatedAt: serverTimestamp()
+        }, { merge: true });
+        selectedResourceBriefId = autoId;
+      }
+      await loadAllAdminData();
+      showToast(`✓ "${title}" şu sınıflara eklendi: ${selectedResClasses.join(", ")}`);
+    } catch (err) {
+      showToast("Kayıt hatası: " + err.message, "err");
+    } finally {
+      setLoading(false);
+    }
   });
 
-  root.querySelector("#btn-res-cls-all")?.addEventListener("click", () => {
-    root.querySelectorAll(".wb-res-cls-chk").forEach((chk) => { chk.checked = true; });
-  });
-  root.querySelector("#btn-res-cls-none")?.addEventListener("click", () => {
-    root.querySelectorAll(".wb-res-cls-chk").forEach((chk) => { chk.checked = false; });
+  root.querySelectorAll("[data-res-quick-grade]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const g = btn.dataset.resQuickGrade;
+      root.querySelectorAll(".wb-res-cls-chk").forEach((chk) => {
+        chk.checked = g === "ALL" ? true : g === "NONE" ? false : getGradeFromClass(chk.value) === g;
+      });
+    });
   });
 
   root.querySelectorAll("[data-res-toggle-cls]").forEach((btn) => {
