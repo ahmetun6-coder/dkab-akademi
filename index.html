@@ -566,27 +566,108 @@
       });
     }
 
+    function extractYouTubeId(url) {
+      const s = String(url || "").trim();
+      const m = s.match(/(?:youtube\.com\/(?:watch\?v=|embed\/|shorts\/)|youtu\.be\/)([A-Za-z0-9_-]{11})/);
+      return m ? m[1] : null;
+    }
+
+    function renderWeeklyResourceCard(r) {
+      const href = r.fileData || r.url || "#";
+      const isDataFile = Boolean(r.fileData);
+      const dlAttr = isDataFile && r.fileName ? `download="${escapeHtml(r.fileName)}"` : `target="_blank" rel="noopener"`;
+
+      if (r.kind === "homework") {
+        return `
+          <div class="p-4 rounded-2xl bg-amber-50/80 border-2 border-amber-200 space-y-1.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-black text-amber-950 text-xs sm:text-sm">📌 ${escapeHtml(r.title)}</span>
+              ${r.dueDate ? `<span class="px-2 py-0.5 rounded-lg bg-white border border-amber-300 text-amber-900 text-[11px] font-black">📅 Son Tarih: ${escapeHtml(r.dueDate)}</span>` : ""}
+            </div>
+            ${r.description ? `<div class="text-xs font-bold text-amber-900">${escapeHtml(r.description)}</div>` : ""}
+            ${r.content ? `<div class="text-xs sm:text-sm font-semibold text-slate-800 whitespace-pre-line bg-white/80 rounded-xl p-3 border border-amber-200/70">${escapeHtml(r.content)}</div>` : ""}
+          </div>`;
+      }
+
+      if (r.kind === "youtube") {
+        const ytId = extractYouTubeId(r.url);
+        return `
+          <div class="p-4 rounded-2xl bg-rose-50/60 border-2 border-rose-200 space-y-2.5">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div class="min-w-0">
+                <div class="font-black text-slate-900 text-xs sm:text-sm">▶️ ${escapeHtml(r.title)}</div>
+                ${r.description ? `<div class="text-xs font-semibold text-slate-600 mt-0.5">${escapeHtml(r.description)}</div>` : ""}
+              </div>
+              <a href="${escapeHtml(r.url)}" target="_blank" rel="noopener" class="px-3 py-1.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-black text-xs shrink-0 shadow-xs">YouTube'da Aç ↗</a>
+            </div>
+            ${ytId ? `
+              <details class="group rounded-xl overflow-hidden border border-rose-200 bg-white">
+                <summary class="cursor-pointer px-3.5 py-2 text-xs font-black text-rose-800 flex items-center justify-between list-none">
+                  <span>🎬 Videoyu Burada İzle</span>
+                  <span class="group-open:rotate-180 transition-transform">▼</span>
+                </summary>
+                <div class="aspect-video w-full bg-black">
+                  <iframe class="w-full h-full" src="https://www.youtube-nocookie.com/embed/${escapeHtml(ytId)}" title="${escapeHtml(r.title)}" frameborder="0" allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture" allowfullscreen loading="lazy"></iframe>
+                </div>
+              </details>` : ""}
+          </div>`;
+      }
+
+      const styles = {
+        html: { wrap: "bg-gradient-to-r from-teal-50 to-emerald-50 border-teal-300", btn: "bg-teal-700 hover:bg-teal-800", icon: "🎮", cta: isDataFile ? "Etkinliği İndir →" : "Etkinliği Başlat →" },
+        video: { wrap: "bg-indigo-50/70 border-indigo-200", btn: "bg-indigo-600 hover:bg-indigo-700", icon: "🎬", cta: "Videoyu Aç →" },
+        pdf: { wrap: "bg-red-50/60 border-red-200", btn: "bg-red-600 hover:bg-red-700", icon: "📄", cta: isDataFile ? "PDF İndir ↓" : "PDF'yi Aç →" },
+        word: { wrap: "bg-sky-50/70 border-sky-200", btn: "bg-sky-600 hover:bg-sky-700", icon: "📝", cta: isDataFile ? "Word İndir ↓" : "Word Ödevini Aç →" },
+        link: { wrap: "bg-slate-50 border-slate-200", btn: "bg-slate-800 hover:bg-slate-900", icon: "🔗", cta: "Bağlantıyı Aç →" }
+      };
+      const st = styles[r.kind] || styles.link;
+
+      return `
+        <div class="p-3.5 rounded-2xl border-2 ${st.wrap} flex flex-wrap items-center justify-between gap-3">
+          <div class="min-w-0 flex-1">
+            <div class="font-black text-slate-900 text-xs sm:text-sm">${st.icon} ${escapeHtml(r.title)}</div>
+            ${r.description ? `<div class="text-xs font-semibold text-slate-600 mt-0.5">${escapeHtml(r.description)}</div>` : ""}
+          </div>
+          <a href="${escapeHtml(href)}" ${dlAttr} class="px-4 py-2 rounded-xl ${st.btn} text-white font-black text-xs shrink-0 shadow-xs transition">${st.cta}</a>
+        </div>`;
+    }
+
     function renderWeeklyBriefCard() {
       const box = $("weekly-brief-container");
       if (!state.weeklyBriefs.length) { box.classList.add("hidden"); return; }
       const b = state.weeklyBriefs[0];
       const spot = b.spotlightByClass?.[state.student.classId];
+      const resources = Array.isArray(b.resources) ? b.resources : [];
 
       box.classList.remove("hidden");
       box.innerHTML = `
         <div class="bg-white rounded-3xl p-5 sm:p-6 border-2 border-teal-200 shadow-sm space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-2">
+          <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
               <span class="px-2.5 py-1 rounded-full bg-teal-50 text-teal-800 text-xs font-black">📖 HAFTANIN KONUSU • ${escapeHtml(b.outcomeCode || "")}</span>
               <h3 class="text-lg sm:text-xl font-black text-slate-900 mt-1">${escapeHtml(b.title)}</h3>
             </div>
             ${spot && spot.enabled && spot.name ? `
-              <div class="px-3.5 py-2 rounded-2xl bg-amber-50 border border-amber-300 text-amber-950 text-xs">
-                <div class="font-black text-amber-800">🌟 ${escapeHtml(state.student.classId)} Haftanın Öğrencisi</div>
-                <div class="font-extrabold text-sm">${escapeHtml(spot.name)}</div>
-                ${spot.reason ? `<div class="text-[11px] font-semibold text-amber-800">${escapeHtml(spot.reason)}</div>` : ""}
+              <div class="px-4 py-3 rounded-2xl bg-gradient-to-br from-amber-400 via-yellow-300 to-amber-500 border-2 border-amber-300 text-amber-950 shadow-md flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl bg-white/80 flex items-center justify-center text-2xl shadow-xs shrink-0">🏆</div>
+                <div>
+                  <div class="text-[10px] font-black uppercase tracking-wider text-amber-900">✨ ${escapeHtml(state.student.classId)} HAFTANIN ÖĞRENCİSİ</div>
+                  <div class="font-black text-base leading-tight text-slate-900">${escapeHtml(spot.name)}</div>
+                  ${spot.reason ? `<div class="text-[11px] font-bold text-amber-950/90 mt-0.5">${escapeHtml(spot.reason)}</div>` : ""}
+                </div>
               </div>` : ""}
           </div>
+
+          ${resources.length ? `
+          <div class="space-y-2.5 pt-1">
+            <div class="flex items-center justify-between">
+              <h4 class="text-xs sm:text-sm font-black text-teal-900 uppercase tracking-wide">🎒 Haftalık Etkinlikler, Videolar ve Ödevler</h4>
+              <span class="text-[11px] font-bold text-teal-700">${resources.length} içerik</span>
+            </div>
+            <div class="space-y-2">
+              ${resources.map((r) => renderWeeklyResourceCard(r)).join("")}
+            </div>
+          </div>` : ""}
 
           ${b.quotes ? `
           <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">

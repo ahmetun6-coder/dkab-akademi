@@ -16,6 +16,7 @@ const SAMPLE_WEEK_1 = {
     "5/C": { enabled: false, name: "", reason: "" },
     "5/D": { enabled: false, name: "", reason: "" }
   },
+  resources: [],
   quotes: {
     ayet: {
       text: "Ey iman edenler! Cuma günü namaz için çağrı yapıldığı zaman, hemen Allah’ın zikrine koşun ve alışverişi bırakın. Eğer bilirseniz bu sizin için daha hayırlıdır.",
@@ -84,34 +85,49 @@ const SAMPLE_WEEK_1 = {
   ]
 };
 
+const RESOURCE_META = {
+  html: { icon: "🎮", label: "HTML Etkinlik / Oyun", badge: "bg-teal-100 text-teal-900" },
+  youtube: { icon: "▶️", label: "YouTube Videosu", badge: "bg-rose-100 text-rose-800" },
+  video: { icon: "🎬", label: "Video Linki", badge: "bg-indigo-100 text-indigo-800" },
+  pdf: { icon: "📄", label: "PDF Ödev / Çalışma Kâğıdı", badge: "bg-red-100 text-red-800" },
+  word: { icon: "📝", label: "Word (.docx) Ödev", badge: "bg-sky-100 text-sky-800" },
+  homework: { icon: "📌", label: "Yazılı Ödev / Hatırlatma", badge: "bg-amber-100 text-amber-900" },
+  link: { icon: "🔗", label: "Web / EBA / Diğer Link", badge: "bg-slate-200 text-slate-800" }
+};
+
+let selectedResourceBriefId = "";
+let pendingUploadFile = null; // { name, size, dataUrl }
+
 function findLatestBriefForClass(briefs, classId) {
   const publishedMatch = briefs.find((b) => b.published && Array.isArray(b.classes) && b.classes.includes(classId));
   if (publishedMatch) return publishedMatch;
   return briefs.find((b) => Array.isArray(b.classes) && b.classes.includes(classId)) || null;
 }
 
-function classSafeId(cls) {
-  return String(cls || "").replace(/[^A-Za-z0-9]/g, "_");
-}
-
 export function renderWeeklyBriefModule(root) {
   const briefs = adminState.weeklyBriefs || [];
+  if (!briefs.some((b) => b.id === selectedResourceBriefId)) {
+    selectedResourceBriefId = briefs[0]?.id || "";
+  }
+  const activeResBrief = briefs.find((b) => b.id === selectedResourceBriefId) || null;
+  const activeResources = Array.isArray(activeResBrief?.resources) ? activeResBrief.resources : [];
+  pendingUploadFile = null;
 
   root.innerHTML = `
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h2 class="text-2xl font-black text-slate-900">Haftalık Konu Kartı & Haftanın Öğrencisi</h2>
-        <p class="text-xs sm:text-sm text-slate-500 font-semibold">Haftanın Öğrencisini konu içeriğine dokunmadan şube şube istediğiniz gün güncelleyebilirsiniz.</p>
+        <h2 class="text-2xl font-black text-slate-900">Haftalık Konu Kartı, Etkinlikler & Haftanın Öğrencisi</h2>
+        <p class="text-xs sm:text-sm text-slate-500 font-semibold">Haftanın Öğrencisini şube şube seçin; haftalık konulara HTML oyun, YouTube videosu, PDF/Word ödev ve linkler ekleyin.</p>
       </div>
       <button id="btn-load-sample-w1" type="button" class="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-xs sm:text-sm shadow">✨ 1. Hafta Hazır İçeriğini Doldur</button>
     </div>
 
-    <!-- BAĞIMSIZ HIZLI HAFTANIN ÖĞRENCİSİ PANELİ -->
+    <!-- 1. BAĞIMSIZ HIZLI HAFTANIN ÖĞRENCİSİ PANELİ -->
     <section class="bg-white rounded-3xl p-5 sm:p-6 border-2 border-amber-300 shadow-sm space-y-4">
       <div class="flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 class="font-black text-amber-950 text-base sm:text-lg">🌟 Hızlı Haftanın Öğrencisi Seçimi (Şubeye Özel)</h3>
-          <p class="text-xs text-amber-800 font-semibold">JSON içeriğini tekrar yüklemeden, sadece seçtiğiniz şubenin Haftanın Öğrencisini anında kaydedin. Diğer şubeler ve konu özeti aynen korunur.</p>
+          <p class="text-xs text-amber-800 font-semibold">Konu içeriğine dokunmadan sadece istediğiniz şubenin Haftanın Öğrencisini listeden seçip kaydedin.</p>
         </div>
         <button id="btn-save-all-spotlights" type="button" class="px-4 py-2 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-black text-xs shadow">💾 Tüm Değişiklikleri Kaydet</button>
       </div>
@@ -165,7 +181,120 @@ export function renderWeeklyBriefModule(root) {
       </div>
     </section>
 
-    <!-- HAFTALIK KONU İÇERİĞİ EKLE / DÜZENLE (JSON) -->
+    <!-- 2. HAFTALIK EK ETKİNLİK, VİDEO, PDF/WORD ÖDEV YÖNETİMİ -->
+    <section id="wb-resources-section" class="bg-white rounded-3xl p-5 sm:p-6 border-2 border-teal-300 shadow-sm space-y-4">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <div>
+          <h3 class="font-black text-teal-950 text-base sm:text-lg">🎒 Haftalık Ek Etkinlik, Video ve Ödev Materyalleri</h3>
+          <p class="text-xs text-teal-800 font-semibold">Seçtiğiniz haftalık konu kartına HTML oyun, YouTube videosu, video linki, PDF/Word ödev veya yazılı ödev notu ekleyin. Öğrenci ekranında hemen görünür.</p>
+        </div>
+      </div>
+
+      ${briefs.length === 0 ? `
+        <div class="p-5 rounded-2xl bg-slate-50 border border-slate-200 text-xs font-bold text-slate-500 text-center">
+          Materyal ekleyebilmek için önce aşağıdan en az bir haftalık konu içeriği yayınlamalısınız.
+        </div>
+      ` : `
+        <div class="flex flex-wrap items-center gap-2 p-3 rounded-2xl bg-teal-50/70 border border-teal-200">
+          <label for="wb-res-brief-sel" class="text-xs font-black text-teal-900 shrink-0">Hangi Haftalık İçerik:</label>
+          <select id="wb-res-brief-sel" class="flex-1 min-w-[220px] px-3 py-2 rounded-xl border-2 border-teal-200 bg-white text-xs sm:text-sm font-extrabold text-slate-900">
+            ${briefs.map((b) => `<option value="${escapeHtml(b.id)}" ${b.id === selectedResourceBriefId ? "selected" : ""}>Hafta ${b.weekNumber || "-"} • ${escapeHtml(b.title)} (${(b.classes || []).join(", ")})</option>`).join("")}
+          </select>
+        </div>
+
+        <form id="wb-add-res-form" class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-3">
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div>
+              <label class="block font-black text-slate-700 mb-1">Materyal Türü</label>
+              <select id="wb-res-kind" class="w-full px-3 py-2.5 rounded-xl border-2 border-slate-200 bg-white font-extrabold text-slate-900">
+                <option value="html">🎮 HTML Etkinlik / Oyun</option>
+                <option value="youtube">▶️ YouTube Videosu (Gömülü Oynatıcı)</option>
+                <option value="video">🎬 Video Linki (EBA / Drive / MP4)</option>
+                <option value="pdf">📄 PDF Ödev / Çalışma Kâğıdı</option>
+                <option value="word">📝 Word (.docx) Ödev</option>
+                <option value="homework">📌 Yazılı Ödev / Hatırlatma Notu</option>
+                <option value="link">🔗 Genel Web / EBA Linki</option>
+              </select>
+            </div>
+            <div class="md:col-span-2">
+              <label class="block font-black text-slate-700 mb-1">Başlık</label>
+              <input id="wb-res-title" type="text" required placeholder="Örn: İslam'ın 5 Şartı Etkileşimli Oyun veya Haftalık PDF Ödevi"
+                class="w-full px-3 py-2.5 rounded-xl border-2 border-slate-200 bg-white font-bold text-slate-900" />
+            </div>
+          </div>
+
+          <div id="wb-res-url-wrap" class="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+            <div>
+              <label id="wb-res-url-label" class="block font-black text-slate-700 mb-1">Bağlantı Linki (URL veya dosya adı)</label>
+              <input id="wb-res-url" type="text" placeholder="Örn: dkab-4-sinif-islamin-5-sarti-ve-kuran.html veya https://..."
+                class="w-full px-3 py-2.5 rounded-xl border-2 border-slate-200 bg-white font-semibold text-slate-800" />
+              <div id="wb-res-url-hint" class="text-[11px] text-slate-500 font-semibold mt-1">GitHub'a yüklediğiniz HTML dosyasının adını (örn. <code>oyun.html</code>) veya tam linkini yazabilirsiniz.</div>
+            </div>
+
+            <div id="wb-res-file-wrap">
+              <label class="block font-black text-slate-700 mb-1">veya Doğrudan Dosya Yükle (PDF / Word / HTML — maks. 400 KB)</label>
+              <input id="wb-res-file" type="file" accept=".pdf,.doc,.docx,.html,.htm"
+                class="block w-full text-xs text-slate-700 bg-white p-1.5 rounded-xl border-2 border-dashed border-teal-300 file:mr-2.5 file:py-1.5 file:px-3 file:rounded-lg file:border-0 file:text-xs file:font-extrabold file:bg-teal-700 file:text-white cursor-pointer" />
+              <div id="wb-res-file-status" class="text-[11px] text-slate-500 font-semibold mt-1">400 KB üstü büyük dosyalar için Google Drive / GitHub linki yapıştırın.</div>
+            </div>
+          </div>
+
+          <div id="wb-res-hw-wrap" class="hidden grid grid-cols-1 md:grid-cols-3 gap-3 text-xs">
+            <div class="md:col-span-2">
+              <label class="block font-black text-slate-700 mb-1">Ödev / Hatırlatma Metni</label>
+              <textarea id="wb-res-hw-text" rows="3" placeholder="Örn: Ders kitabı sayfa 42-45 okunacak, İslam'ın 5 şartı deftere yazılacak..."
+                class="w-full p-2.5 rounded-xl border-2 border-slate-200 bg-white font-semibold text-slate-800"></textarea>
+            </div>
+            <div>
+              <label class="block font-black text-slate-700 mb-1">Son Tarih (İsteğe Bağlı)</label>
+              <input id="wb-res-due" type="date" class="w-full px-3 py-2.5 rounded-xl border-2 border-slate-200 bg-white font-bold text-slate-800" />
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-3 text-xs">
+            <input id="wb-res-desc" type="text" placeholder="Kısa açıklama / öğrenciye not (isteğe bağlı)..."
+              class="flex-1 min-w-[200px] px-3 py-2 rounded-xl border-2 border-slate-200 bg-white font-semibold text-slate-800" />
+            <button type="submit" class="px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-black text-xs sm:text-sm shadow">➕ Haftalık Konuya Ekle</button>
+          </div>
+        </form>
+
+        <!-- EKLİ MATERYALLER LİSTESİ -->
+        <div class="space-y-2">
+          <div class="text-xs font-black text-slate-700">Bu Haftalık İçerikteki Ek Materyaller (${activeResources.length})</div>
+          ${activeResources.length === 0 ? `
+            <div class="p-4 rounded-2xl bg-slate-50 border border-dashed border-slate-300 text-xs font-bold text-slate-400 text-center">
+              Henüz ek etkinlik, video veya ödev eklenmemiş. Yukarıdaki formdan hemen ekleyebilirsiniz.
+            </div>
+          ` : `
+            <div class="space-y-2">
+              ${activeResources.map((r, idx) => {
+                const m = RESOURCE_META[r.kind] || RESOURCE_META.link;
+                return `
+                  <div class="p-3 rounded-2xl bg-white border border-slate-200 shadow-xs flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div class="min-w-0 flex-1 space-y-0.5">
+                      <div class="flex flex-wrap items-center gap-1.5">
+                        <span class="px-2 py-0.5 rounded-lg font-black text-[11px] ${m.badge}">${m.icon} ${m.label}</span>
+                        <span class="font-black text-slate-900 text-sm">${escapeHtml(r.title)}</span>
+                        ${r.dueDate ? `<span class="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-800 border border-amber-200 font-bold text-[10px]">📅 Son: ${escapeHtml(r.dueDate)}</span>` : ""}
+                      </div>
+                      ${r.description ? `<div class="text-slate-600 font-semibold">${escapeHtml(r.description)}</div>` : ""}
+                      ${r.content ? `<div class="text-slate-600 font-semibold line-clamp-2">${escapeHtml(r.content)}</div>` : ""}
+                      ${r.url ? `<div class="text-[11px] text-teal-700 font-bold truncate">🔗 ${escapeHtml(r.url)}</div>` : ""}
+                      ${r.fileName ? `<div class="text-[11px] text-indigo-700 font-bold">📎 Yüklü Dosya: ${escapeHtml(r.fileName)}</div>` : ""}
+                    </div>
+                    <div class="flex items-center gap-1 shrink-0">
+                      ${idx > 0 ? `<button type="button" data-res-move="${idx}" data-dir="-1" title="Yukarı Taşı" class="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-black">↑</button>` : ""}
+                      ${idx < activeResources.length - 1 ? `<button type="button" data-res-move="${idx}" data-dir="1" title="Aşağı Taşı" class="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-black">↓</button>` : ""}
+                      <button type="button" data-res-del="${idx}" title="Materyali Sil" class="px-2.5 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 font-black">🗑️ Sil</button>
+                    </div>
+                  </div>`;
+              }).join("")}
+            </div>`}
+        </div>
+      `}
+    </section>
+
+    <!-- 3. HAFTALIK KONU İÇERİĞİ EKLE / DÜZENLE (JSON) -->
     <section class="bg-white rounded-3xl p-5 sm:p-6 border border-slate-200 shadow-sm space-y-4">
       <h3 class="font-black text-slate-900 text-base">📝 Haftalık Konu İçeriği Ekle / Düzenle (JSON)</h3>
       <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
@@ -192,7 +321,7 @@ export function renderWeeklyBriefModule(root) {
                 </label>`).join("")}
             </div>
             <div class="p-3 rounded-xl bg-teal-50/70 border border-teal-200 text-[11px] font-semibold text-teal-900">
-              💡 Konu içeriğini yayınladıktan sonra <strong>Haftanın Öğrencisi</strong> seçimlerini üstteki sarı panelden her şube için ayrı ayrı ve istediğiniz gün yapabilirsiniz.
+              💡 Konu kartını yayınladıktan sonra yukarıdaki panellerden <strong>Haftanın Öğrencisini</strong> ve <strong>Ek Etkinlik/Ödevleri</strong> dilediğiniz zaman güncelleyebilirsiniz.
             </div>
           </div>
 
@@ -213,6 +342,7 @@ export function renderWeeklyBriefModule(root) {
             const activeSpots = Object.entries(b.spotlightByClass || {})
               .filter(([, v]) => v && v.enabled && v.name)
               .map(([cls, v]) => `${cls}: ${v.name}`);
+            const resCount = Array.isArray(b.resources) ? b.resources.length : 0;
             return `
               <div class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm space-y-3">
                 <div class="flex items-center justify-between gap-2">
@@ -220,11 +350,15 @@ export function renderWeeklyBriefModule(root) {
                   <span class="px-2.5 py-1 rounded-full text-xs font-black ${b.published ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-600"}">${b.published ? "● Yayında" : "○ Gizli"}</span>
                 </div>
                 <h4 class="font-black text-slate-900">${escapeHtml(b.title)}</h4>
-                <div class="text-xs font-bold text-slate-500">Sınıflar: ${(b.classes || []).join(", ")}</div>
+                <div class="flex flex-wrap items-center gap-2 text-xs font-bold text-slate-500">
+                  <span>Sınıflar: ${(b.classes || []).join(", ")}</span>
+                  <span class="px-2 py-0.5 rounded-lg bg-teal-50 text-teal-800">🎒 ${resCount} Ek Materyal</span>
+                </div>
                 ${activeSpots.length ? `<div class="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 rounded-xl px-2.5 py-1.5">🌟 ${activeSpots.map((s) => escapeHtml(s)).join(" • ")}</div>` : ""}
-                <div class="flex gap-2 pt-2 border-t border-slate-100">
-                  <button type="button" data-edit-wb="${escapeHtml(b.id)}" class="flex-1 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-xs">Düzenle</button>
-                  <button type="button" data-toggle-wb="${escapeHtml(b.id)}" class="flex-1 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 font-extrabold text-xs">${b.published ? "Gizle" : "Yayınla"}</button>
+                <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
+                  <button type="button" data-pick-res-wb="${escapeHtml(b.id)}" class="flex-1 py-2 rounded-xl bg-teal-50 hover:bg-teal-100 text-teal-800 font-extrabold text-xs">🎒 Materyal Ekle</button>
+                  <button type="button" data-edit-wb="${escapeHtml(b.id)}" class="px-3 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-xs">Düzenle</button>
+                  <button type="button" data-toggle-wb="${escapeHtml(b.id)}" class="px-3 py-2 rounded-xl bg-amber-50 hover:bg-amber-100 text-amber-900 font-extrabold text-xs">${b.published ? "Gizle" : "Yayınla"}</button>
                   <button type="button" data-del-wb="${escapeHtml(b.id)}" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold text-xs">Sil</button>
                 </div>
               </div>`;
@@ -233,7 +367,7 @@ export function renderWeeklyBriefModule(root) {
     </section>
   `;
 
-  // Tek bir şubenin Haftanın Öğrencisini bağımsız kaydet
+  // --- SPOTLIGHT HANDLERS ---
   async function saveSpotlightForClass(cls, clearIt = false) {
     const targetBrief = findLatestBriefForClass(briefs, cls);
     if (!targetBrief) {
@@ -272,7 +406,6 @@ export function renderWeeklyBriefModule(root) {
     btn.addEventListener("click", () => saveSpotlightForClass(btn.dataset.clearOneSpot, true));
   });
 
-  // Tüm şubelerin Haftanın Öğrencisi alanlarını ilgili haftalık içeriklere toplu kaydet
   root.querySelector("#btn-save-all-spotlights")?.addEventListener("click", async () => {
     const groupedByBrief = new Map();
     CLASSES.forEach((cls) => {
@@ -308,6 +441,163 @@ export function renderWeeklyBriefModule(root) {
     }
   });
 
+  // --- RESOURCES HANDLERS ---
+  const resBriefSel = root.querySelector("#wb-res-brief-sel");
+  resBriefSel?.addEventListener("change", () => {
+    selectedResourceBriefId = resBriefSel.value;
+    renderWeeklyBriefModule(root);
+  });
+
+  const resKindSel = root.querySelector("#wb-res-kind");
+  const syncResFormFields = () => {
+    if (!resKindSel) return;
+    const k = resKindSel.value;
+    const urlWrap = root.querySelector("#wb-res-url-wrap");
+    const fileWrap = root.querySelector("#wb-res-file-wrap");
+    const hwWrap = root.querySelector("#wb-res-hw-wrap");
+    const urlInp = root.querySelector("#wb-res-url");
+    const urlHint = root.querySelector("#wb-res-url-hint");
+
+    if (k === "homework") {
+      urlWrap?.classList.add("hidden");
+      hwWrap?.classList.remove("hidden");
+    } else {
+      urlWrap?.classList.remove("hidden");
+      hwWrap?.classList.add("hidden");
+      const supportsFile = ["pdf", "word", "html"].includes(k);
+      fileWrap?.classList.toggle("hidden", !supportsFile);
+
+      if (urlInp && urlHint) {
+        if (k === "youtube") {
+          urlInp.placeholder = "https://www.youtube.com/watch?v=... veya https://youtu.be/...";
+          urlHint.textContent = "YouTube linki yapıştırın; öğrenci ekranında doğrudan gömülü video oynatıcı açılır.";
+        } else if (k === "html") {
+          urlInp.placeholder = "dkab-4-sinif-islamin-5-sarti-ve-kuran.html veya https://...";
+          urlHint.textContent = "GitHub'a yüklediğiniz HTML dosyasının adını ya da tam adresini yazın (veya sağdan direkt yükleyin).";
+        } else if (k === "pdf" || k === "word") {
+          urlInp.placeholder = "Google Drive / GitHub linki yapıştırın (veya sağdan dosya seçin)";
+          urlHint.textContent = "Büyük dosyaları Google Drive'a yükleyip 'Bağlantıya sahip herkes görüntüleyebilir' linkini yapıştırın.";
+        } else {
+          urlInp.placeholder = "https://...";
+          urlHint.textContent = "EBA, video veya etkinlik bağlantısını yapıştırın.";
+        }
+      }
+    }
+  };
+  resKindSel?.addEventListener("change", syncResFormFields);
+  syncResFormFields();
+
+  const fileInp = root.querySelector("#wb-res-file");
+  fileInp?.addEventListener("change", () => {
+    const f = fileInp.files?.[0];
+    const statusEl = root.querySelector("#wb-res-file-status");
+    pendingUploadFile = null;
+    if (!f) {
+      if (statusEl) statusEl.textContent = "400 KB üstü büyük dosyalar için Google Drive / GitHub linki yapıştırın.";
+      return;
+    }
+    const maxBytes = 400 * 1024;
+    if (f.size > maxBytes) {
+      const kb = Math.round(f.size / 1024);
+      showToast(`Dosya boyutu (${kb} KB) 400 KB sınırını aşıyor. Lütfen Google Drive veya GitHub'a yükleyip linkini yapıştırın.`, "warn");
+      fileInp.value = "";
+      if (statusEl) statusEl.textContent = `⚠️ Dosya çok büyük (${kb} KB). Drive veya GitHub linki kullanın.`;
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => {
+      pendingUploadFile = { name: f.name, size: f.size, dataUrl: String(reader.result || "") };
+      if (statusEl) statusEl.textContent = `✓ Hazır: ${f.name} (${Math.round(f.size / 1024)} KB)`;
+      const titleInp = root.querySelector("#wb-res-title");
+      if (titleInp && !titleInp.value.trim()) {
+        titleInp.value = f.name.replace(/\.[^.]+$/, "");
+      }
+    };
+    reader.readAsDataURL(f);
+  });
+
+  async function saveResourcesArray(briefId, nextList, successMsg) {
+    setLoading(true, "Haftalık materyaller güncelleniyor...");
+    try {
+      await setDoc(doc(db, "weeklyBriefs", briefId), {
+        resources: nextList,
+        updatedAt: serverTimestamp()
+      }, { merge: true });
+      await loadAllAdminData();
+      showToast(successMsg);
+    } catch (err) {
+      showToast("Kayıt hatası: " + err.message, "err");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  root.querySelector("#wb-add-res-form")?.addEventListener("submit", async (e) => {
+    e.preventDefault();
+    if (!activeResBrief) return;
+    const kind = root.querySelector("#wb-res-kind").value;
+    const title = root.querySelector("#wb-res-title").value.trim();
+    const description = root.querySelector("#wb-res-desc").value.trim();
+    const url = (root.querySelector("#wb-res-url")?.value || "").trim();
+    const content = (root.querySelector("#wb-res-hw-text")?.value || "").trim();
+    const dueDate = (root.querySelector("#wb-res-due")?.value || "").trim();
+
+    if (!title) { showToast("Lütfen bir başlık girin.", "warn"); return; }
+    if (kind === "homework") {
+      if (!content && !description) { showToast("Ödev metni veya açıklama yazın.", "warn"); return; }
+    } else if (!url && !pendingUploadFile) {
+      showToast("Lütfen bir bağlantı linki yapıştırın veya dosya seçin.", "warn");
+      return;
+    }
+
+    const newItem = {
+      id: `res_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      kind,
+      title,
+      description,
+      url: kind === "homework" ? "" : url,
+      content: kind === "homework" ? content : "",
+      dueDate: kind === "homework" ? dueDate : "",
+      fileName: pendingUploadFile ? pendingUploadFile.name : "",
+      fileData: pendingUploadFile ? pendingUploadFile.dataUrl : ""
+    };
+
+    const nextList = [...activeResources, newItem];
+    await saveResourcesArray(activeResBrief.id, nextList, `✓ "${title}" haftalık konuya eklendi!`);
+  });
+
+  root.querySelectorAll("[data-res-del]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!activeResBrief) return;
+      const idx = Number(btn.dataset.resDel);
+      if (!confirm("Bu ek materyali haftalık konudan kaldırmak istiyor musunuz?")) return;
+      const nextList = activeResources.filter((_, i) => i !== idx);
+      await saveResourcesArray(activeResBrief.id, nextList, "Materyal kaldırıldı.");
+    });
+  });
+
+  root.querySelectorAll("[data-res-move]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!activeResBrief) return;
+      const idx = Number(btn.dataset.resMove);
+      const dir = Number(btn.dataset.dir);
+      const targetIdx = idx + dir;
+      if (targetIdx < 0 || targetIdx >= activeResources.length) return;
+      const nextList = [...activeResources];
+      [nextList[idx], nextList[targetIdx]] = [nextList[targetIdx], nextList[idx]];
+      await saveResourcesArray(activeResBrief.id, nextList, "Sıralama güncellendi.");
+    });
+  });
+
+  root.querySelectorAll("[data-pick-res-wb]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectedResourceBriefId = btn.dataset.pickResWb;
+      renderWeeklyBriefModule(root);
+      root.querySelector("#wb-resources-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+  });
+
+  // --- JSON BRIEF HANDLERS ---
   function fillForm(obj) {
     root.querySelector("#wb-json-input").value = JSON.stringify(obj, null, 2);
     const clsSet = new Set(obj.classes || CLASSES);
@@ -337,12 +627,14 @@ export function renderWeeklyBriefModule(root) {
       const selectedClasses = [...root.querySelectorAll(".wb-cls-chk:checked")].map((c) => c.value);
       if (!selectedClasses.length) { showToast("En az bir sınıf seçmelisiniz.", "warn"); return; }
 
-      // Eğer aynı weekId güncelleniyorsa mevcut Haftanın Öğrencisi seçimlerini koru
       const existingBrief = briefs.find((b) => b.id === weekId);
       const mergedSpotlight = {
         ...(obj.spotlightByClass || {}),
         ...(existingBrief?.spotlightByClass || {})
       };
+      const mergedResources = Array.isArray(existingBrief?.resources) && existingBrief.resources.length
+        ? existingBrief.resources
+        : (Array.isArray(obj.resources) ? obj.resources : []);
 
       setLoading(true, "Haftalık konu kartı yayınlanıyor...");
       await setDoc(doc(db, "weeklyBriefs", weekId), {
@@ -350,9 +642,11 @@ export function renderWeeklyBriefModule(root) {
         weekId,
         classes: selectedClasses,
         spotlightByClass: mergedSpotlight,
+        resources: mergedResources,
         published: true,
         updatedAt: serverTimestamp()
       });
+      selectedResourceBriefId = weekId;
       await loadAllAdminData();
       showToast("Haftalık konu kartı başarıyla yayınlandı!");
     } catch (err) {
