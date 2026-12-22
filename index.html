@@ -637,7 +637,10 @@
       if (!state.weeklyBriefs.length) { box.classList.add("hidden"); return; }
       const b = state.weeklyBriefs[0];
       const spot = b.spotlightByClass?.[state.student.classId];
-      const resources = Array.isArray(b.resources) ? b.resources : [];
+      const resources = (Array.isArray(b.resources) ? b.resources : []).filter((r) => {
+        if (!Array.isArray(r.targetClasses) || r.targetClasses.length === 0) return true;
+        return r.targetClasses.includes(state.student.classId);
+      });
 
       box.classList.remove("hidden");
       box.innerHTML = `

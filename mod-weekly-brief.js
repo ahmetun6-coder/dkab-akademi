@@ -111,6 +111,7 @@ export function renderWeeklyBriefModule(root) {
   }
   const activeResBrief = briefs.find((b) => b.id === selectedResourceBriefId) || null;
   const activeResources = Array.isArray(activeResBrief?.resources) ? activeResBrief.resources : [];
+  const activeBriefClasses = (Array.isArray(activeResBrief?.classes) && activeResBrief.classes.length) ? activeResBrief.classes : CLASSES;
   pendingUploadFile = null;
 
   root.innerHTML = `
@@ -251,6 +252,23 @@ export function renderWeeklyBriefModule(root) {
             </div>
           </div>
 
+          <div class="space-y-1.5 text-xs pt-1">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <span class="font-black text-slate-700">Hangi Sınıflarda Görünsün?</span>
+              <div class="flex gap-1.5">
+                <button type="button" id="btn-res-cls-all" class="px-2 py-0.5 rounded-lg bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-[11px]">Tümü</button>
+                <button type="button" id="btn-res-cls-none" class="px-2 py-0.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px]">Temizle</button>
+              </div>
+            </div>
+            <div class="flex flex-wrap gap-2">
+              ${activeBriefClasses.map((c) => `
+                <label class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white border border-slate-200 text-xs font-extrabold cursor-pointer hover:border-teal-400">
+                  <input type="checkbox" class="wb-res-cls-chk accent-teal-700" value="${escapeHtml(c)}" checked />
+                  <span>${escapeHtml(c)}</span>
+                </label>`).join("")}
+            </div>
+          </div>
+
           <div class="flex flex-wrap items-center gap-3 text-xs">
             <input id="wb-res-desc" type="text" placeholder="Kısa açıklama / öğrenciye not (isteğe bağlı)..."
               class="flex-1 min-w-[200px] px-3 py-2 rounded-xl border-2 border-slate-200 bg-white font-semibold text-slate-800" />
@@ -281,6 +299,13 @@ export function renderWeeklyBriefModule(root) {
                       ${r.content ? `<div class="text-slate-600 font-semibold line-clamp-2">${escapeHtml(r.content)}</div>` : ""}
                       ${r.url ? `<div class="text-[11px] text-teal-700 font-bold truncate">🔗 ${escapeHtml(r.url)}</div>` : ""}
                       ${r.fileName ? `<div class="text-[11px] text-indigo-700 font-bold">📎 Yüklü Dosya: ${escapeHtml(r.fileName)}</div>` : ""}
+                      <div class="flex flex-wrap items-center gap-1 pt-1">
+                        <span class="text-[10px] font-extrabold text-slate-500 mr-0.5">Sınıflar (tıkla aç/kapat):</span>
+                        ${activeBriefClasses.map((c) => {
+                          const assigned = !Array.isArray(r.targetClasses) || r.targetClasses.length === 0 || r.targetClasses.includes(c);
+                          return `<button type="button" data-res-toggle-cls="${idx}" data-cls="${escapeHtml(c)}" class="px-2 py-0.5 rounded-lg text-[10px] font-black border transition ${assigned ? "bg-teal-700 text-white border-teal-700" : "bg-slate-50 text-slate-400 border-slate-200 hover:border-teal-400"}">${escapeHtml(c)}</button>`;
+                        }).join("")}
+                      </div>
                     </div>
                     <div class="flex items-center gap-1 shrink-0">
                       ${idx > 0 ? `<button type="button" data-res-move="${idx}" data-dir="-1" title="Yukarı Taşı" class="px-2 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-black">↑</button>` : ""}
@@ -542,7 +567,9 @@ export function renderWeeklyBriefModule(root) {
     const content = (root.querySelector("#wb-res-hw-text")?.value || "").trim();
     const dueDate = (root.querySelector("#wb-res-due")?.value || "").trim();
 
+    const selectedResClasses = [...root.querySelectorAll(".wb-res-cls-chk:checked")].map((c) => c.value);
     if (!title) { showToast("Lütfen bir başlık girin.", "warn"); return; }
+    if (!selectedResClasses.length) { showToast("En az bir sınıf seçmelisiniz.", "warn"); return; }
     if (kind === "homework") {
       if (!content && !description) { showToast("Ödev metni veya açıklama yazın.", "warn"); return; }
     } else if (!url && !pendingUploadFile) {
@@ -555,6 +582,7 @@ export function renderWeeklyBriefModule(root) {
       kind,
       title,
       description,
+      targetClasses: selectedResClasses,
       url: kind === "homework" ? "" : url,
       content: kind === "homework" ? content : "",
       dueDate: kind === "homework" ? dueDate : "",
@@ -564,6 +592,38 @@ export function renderWeeklyBriefModule(root) {
 
     const nextList = [...activeResources, newItem];
     await saveResourcesArray(activeResBrief.id, nextList, `✓ "${title}" haftalık konuya eklendi!`);
+  });
+
+  root.querySelector("#btn-res-cls-all")?.addEventListener("click", () => {
+    root.querySelectorAll(".wb-res-cls-chk").forEach((chk) => { chk.checked = true; });
+  });
+  root.querySelector("#btn-res-cls-none")?.addEventListener("click", () => {
+    root.querySelectorAll(".wb-res-cls-chk").forEach((chk) => { chk.checked = false; });
+  });
+
+  root.querySelectorAll("[data-res-toggle-cls]").forEach((btn) => {
+    btn.addEventListener("click", async () => {
+      if (!activeResBrief) return;
+      const idx = Number(btn.dataset.resToggleCls);
+      const cls = btn.dataset.cls;
+      const item = activeResources[idx];
+      if (!item) return;
+      const curList = (Array.isArray(item.targetClasses) && item.targetClasses.length)
+        ? [...item.targetClasses]
+        : [...activeBriefClasses];
+      const set = new Set(curList);
+      if (set.has(cls)) {
+        if (set.size <= 1) {
+          showToast("Materyal en az 1 sınıfta görünmelidir. Tamamen kaldırmak için Sil butonunu kullanın.", "warn");
+          return;
+        }
+        set.delete(cls);
+      } else {
+        set.add(cls);
+      }
+      const nextList = activeResources.map((r, i) => i === idx ? { ...r, targetClasses: [...set] } : r);
+      await saveResourcesArray(activeResBrief.id, nextList, `${cls} görünürlüğü güncellendi.`);
+    });
   });
 
   root.querySelectorAll("[data-res-del]").forEach((btn) => {
