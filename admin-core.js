@@ -165,7 +165,14 @@ export async function copyToClipboard(text, successMsg = "Panoya kopyalandı!") 
 }
 
 export function generateUniqueAccessCode(classId, usedSet) {
-  const prefix = classToSlug(classId) || "5A";
+  const trAscii = String(classId || "")
+    .replace(/Ç/g, "C").replace(/ç/g, "c")
+    .replace(/Ğ/g, "G").replace(/ğ/g, "g")
+    .replace(/İ/g, "I").replace(/ı/g, "i")
+    .replace(/Ö/g, "O").replace(/ö/g, "o")
+    .replace(/Ş/g, "S").replace(/ş/g, "s")
+    .replace(/Ü/g, "U").replace(/ü/g, "u");
+  const prefix = (classToSlug(trAscii) || "5A").slice(0, 6);
   for (let i = 0; i < 200; i++) {
     const num = Math.floor(1000 + Math.random() * 9000);
     const display = `${prefix}-${num}`;
@@ -849,7 +856,7 @@ function mountClassManagerCard(root) {
     <div class="flex flex-wrap items-center justify-between gap-2">
       <div>
         <h3 class="text-base sm:text-lg font-black text-slate-900">🏫 Sınıf / Şube Yönetimi</h3>
-        <p class="text-xs text-slate-500 font-semibold">Önce sınıf düzeyini (4–8), sonra şubeyi (A–H) seçerek ekleyin. Değişiklikler tüm sekmelere anında yansır.</p>
+        <p class="text-xs text-slate-500 font-semibold">Sınıf düzeyini ve şubeyi seçin. Farklı bir okulda aynı şube varsa <strong>Okul / Etiket</strong> kutusuna kısa ad yazın (örn. <code>2</code> veya <code>AK</code> → <code>4/A (AK)</code>).</p>
       </div>
     </div>
     <form id="cls-mgr-add-form" class="flex flex-wrap items-center gap-2">
@@ -871,6 +878,8 @@ function mountClassManagerCard(root) {
         <option value="H">H Şubesi</option>
         <option value="Özel Eğitim">Özel Eğitim</option>
       </select>
+      <input id="cls-mgr-tag" type="text" maxlength="16" placeholder="Okul / Etiket (isteğe bağlı, örn: 2)"
+        class="px-3.5 py-2 rounded-xl border-2 border-slate-200 bg-white text-xs sm:text-sm font-bold text-slate-800 focus:border-teal-600 focus:outline-none w-56 max-w-full" />
       <button type="submit" class="px-5 py-2 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-black text-xs sm:text-sm shadow-xs">➕ Sınıf Ekle</button>
     </form>
     <div class="flex flex-wrap gap-2 pt-1">
@@ -893,7 +902,8 @@ function mountClassManagerCard(root) {
     e.preventDefault();
     const grade = card.querySelector("#cls-mgr-grade").value;
     const branch = card.querySelector("#cls-mgr-branch").value;
-    const raw = `${grade}/${branch}`;
+    const tag = (card.querySelector("#cls-mgr-tag")?.value || "").trim().replace(/[()]/g, "");
+    const raw = tag ? `${grade}/${branch} (${tag})` : `${grade}/${branch}`;
     if (CLASSES.some((c) => c.toLowerCase() === raw.toLowerCase())) {
       showToast(`"${raw}" sınıfı zaten listede var.`, "warn");
       return;
