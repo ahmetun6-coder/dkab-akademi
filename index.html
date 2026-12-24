@@ -369,7 +369,7 @@
     function splitCurrentAndArchive() {
       const currentTests = [];
       const archivedTests = [];
-      split.currentTests.forEach((t) => {
+      state.assignedTests.forEach((t) => {
         if (isOlderThanArchiveLimit(getTestTimestampMs(t))) archivedTests.push(t);
         else currentTests.push(t);
       });
@@ -948,7 +948,7 @@
       });
 
       const solvedTestIds = new Set(state.pastAttempts.map((a) => a.testId));
-      state.assignedTests.forEach((t) => {
+      split.currentTests.forEach((t) => {
         if (!solvedTestIds.has(t.id)) {
           items.push({
             id: `test_${t.id}`,
