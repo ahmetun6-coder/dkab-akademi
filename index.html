@@ -143,33 +143,37 @@
     </a>
 
     <!-- DASHBOARD TABS -->
-    <div class="flex gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs">
-      <button type="button" id="tab-btn-tests" class="flex-1 py-2.5 rounded-xl bg-teal-700 text-white font-extrabold text-xs sm:text-sm transition">📚 Haftalık Konu & Testlerim</button>
-      <button type="button" id="tab-btn-tracking" class="flex-1 py-2.5 rounded-xl text-slate-700 hover:bg-slate-100 font-extrabold text-xs sm:text-sm transition">📋 Sınıf İçi Takibim</button>
+    <div class="grid grid-cols-3 gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs">
+      <button type="button" id="tab-btn-tests" class="py-2.5 px-2 rounded-xl bg-teal-700 text-white font-extrabold text-xs sm:text-sm transition">📚 Güncel</button>
+      <button type="button" id="tab-btn-archive" class="py-2.5 px-2 rounded-xl text-slate-700 hover:bg-slate-100 font-extrabold text-xs sm:text-sm transition">🗂️ Geçmiş <span id="tab-archive-count" class="hidden ml-1 px-1.5 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-black">0</span></button>
+      <button type="button" id="tab-btn-tracking" class="py-2.5 px-2 rounded-xl text-slate-700 hover:bg-slate-100 font-extrabold text-xs sm:text-sm transition">📋 Takibim</button>
     </div>
 
-    <!-- TAB 1: WEEKLY BRIEF + TESTS -->
+    <!-- TAB 1: CURRENT (LAST 10 DAYS) -->
     <div id="dash-tab-tests" class="space-y-6">
       <section id="study-packs-container" class="hidden space-y-3"></section>
-      <section id="weekly-brief-container" class="hidden"></section>
+      <section id="weekly-brief-container" class="hidden space-y-4"></section>
 
       <section class="space-y-3">
-        <div class="flex items-center justify-between">
-          <h3 class="text-lg sm:text-xl font-black text-slate-900">Atanmış Testlerim</h3>
-          <span class="text-xs font-bold text-slate-500">Yalnızca sınıfına açık testler</span>
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-lg sm:text-xl font-black text-slate-900">Güncel Testlerim</h3>
+          <span class="text-xs font-bold text-slate-500">Son 10 günün aktif testleri</span>
         </div>
         <div id="assigned-tests-list" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
       </section>
 
       <section class="space-y-3">
         <div class="flex items-center justify-between">
-          <h3 class="text-lg sm:text-xl font-black text-slate-900">Geçmiş Sınav Sonuçlarım ve Belgelerim</h3>
+          <h3 class="text-lg sm:text-xl font-black text-slate-900">Sınav Sonuçlarım ve Belgelerim</h3>
         </div>
         <div id="past-attempts-list" class="space-y-3"></div>
       </section>
     </div>
 
-    <!-- TAB 2: PRIVATE STUDENT CLASSROOM TRACKING -->
+    <!-- TAB 2: ARCHIVE (OLDER THAN 10 DAYS) -->
+    <div id="dash-tab-archive" class="hidden space-y-6"></div>
+
+    <!-- TAB 3: PRIVATE STUDENT CLASSROOM TRACKING -->
     <div id="dash-tab-tracking" class="hidden space-y-4"></div>
   </main>
 
@@ -311,6 +315,8 @@
     const FIREBASE_CONFIG = window.DKAB_FIREBASE_CONFIG || { apiKey: "BURAYA_API_KEY", projectId: "BURAYA_PROJECT_ID" };
     const isFirebaseConfigured = Boolean(FIREBASE_CONFIG.apiKey && !FIREBASE_CONFIG.apiKey.startsWith("BURAYA_"));
     const REPEAT_COOLDOWN_MS = 2 * 60 * 1000; // Aynı testi tekrar göndermek için 2 dakika bekleme kilidi
+    const ARCHIVE_AFTER_DAYS = 10;
+    const ARCHIVE_AFTER_MS = ARCHIVE_AFTER_DAYS * 24 * 60 * 60 * 1000;
 
     let app = null, auth = null, db = null;
     if (isFirebaseConfigured) { app = initializeApp(FIREBASE_CONFIG); auth = getAuth(app); db = getFirestore(app); }
@@ -330,11 +336,80 @@
       catch { return "-"; }
     }
     function formatDuration(sec) { return `${String(Math.floor(sec/60)).padStart(2,"0")}:${String(sec%60).padStart(2,"0")}`; }
+    function toMillisSafe(val) {
+      if (!val) return 0;
+      if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+      if (val?.toMillis) return val.toMillis();
+      if (typeof val?.seconds === "number") return val.seconds * 1000;
+      const t = new Date(val).getTime();
+      return Number.isFinite(t) ? t : 0;
+    }
+    function isOlderThanArchiveLimit(ms) {
+      return ms > 0 && (Date.now() - ms) > ARCHIVE_AFTER_MS;
+    }
+    function getTestTimestampMs(t) {
+      return toMillisSafe(t?.updatedAt) || toMillisSafe(t?.createdAt) || toMillisSafe(t?.publishedAt) || 0;
+    }
+    function getBriefTimestampMs(b) {
+      return toMillisSafe(b?.updatedAt) || toMillisSafe(b?.createdAt) || 0;
+    }
+    function getResourceTimestampMs(r, brief) {
+      const explicit = toMillisSafe(r?.createdAt) || toMillisSafe(r?.updatedAt);
+      if (explicit) return explicit;
+      const m = String(r?.id || "").match(/^res_(\d{13})/);
+      if (m) return Number(m[1]);
+      return getBriefTimestampMs(brief);
+    }
+    function getBriefResourcesForStudent(brief) {
+      return (Array.isArray(brief?.resources) ? brief.resources : []).filter((r) => {
+        if (!Array.isArray(r.targetClasses) || r.targetClasses.length === 0) return true;
+        return r.targetClasses.includes(state.student.classId);
+      });
+    }
+    function splitCurrentAndArchive() {
+      const currentTests = [];
+      const archivedTests = [];
+      split.currentTests.forEach((t) => {
+        if (isOlderThanArchiveLimit(getTestTimestampMs(t))) archivedTests.push(t);
+        else currentTests.push(t);
+      });
+
+      const currentBriefs = [];
+      const archivedBriefs = [];
+      const archivedStandaloneResources = [];
+      state.weeklyBriefs.forEach((b, idx) => {
+        const bMs = getBriefTimestampMs(b);
+        const allRes = getBriefResourcesForStudent(b);
+        const isCurrentBrief = (idx === 0) && !isOlderThanArchiveLimit(bMs);
+        if (isCurrentBrief) {
+          const freshRes = [];
+          allRes.forEach((r) => {
+            const rMs = getResourceTimestampMs(r, b);
+            if (isOlderThanArchiveLimit(rMs)) {
+              archivedStandaloneResources.push({ ...r, _briefTitle: b.title, _weekNumber: b.weekNumber });
+            } else {
+              freshRes.push(r);
+            }
+          });
+          currentBriefs.push({ ...b, _visibleResources: freshRes });
+        } else {
+          archivedBriefs.push({ ...b, _visibleResources: allRes });
+        }
+      });
+
+      const currentPacks = [];
+      const archivedPacks = [];
+      state.studyPacks.forEach((p) => {
+        const pMs = toMillisSafe(p.updatedAt) || toMillisSafe(p.createdAt);
+        if (isOlderThanArchiveLimit(pMs)) archivedPacks.push(p);
+        else currentPacks.push(p);
+      });
+
+      return { currentTests, archivedTests, currentBriefs, archivedBriefs, archivedStandaloneResources, currentPacks, archivedPacks };
+    }
     function getAttemptMillis(att) {
       if (!att) return 0;
-      if (att.submittedAt?.toMillis) return att.submittedAt.toMillis();
-      const t = new Date(att.submittedAt || 0).getTime();
-      return Number.isFinite(t) ? t : 0;
+      return toMillisSafe(att.submittedAt);
     }
     function getTestCooldownRemainingSec(testId) {
       const sameTest = state.pastAttempts.filter((a) => a.testId === testId);
@@ -355,16 +430,23 @@
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
 
-    $("tab-btn-tests").addEventListener("click", () => {
-      $("dash-tab-tests").classList.remove("hidden"); $("dash-tab-tracking").classList.add("hidden");
-      $("tab-btn-tests").className = "flex-1 py-2.5 rounded-xl bg-teal-700 text-white font-extrabold text-xs sm:text-sm transition";
-      $("tab-btn-tracking").className = "flex-1 py-2.5 rounded-xl text-slate-700 hover:bg-slate-100 font-extrabold text-xs sm:text-sm transition";
-    });
-    $("tab-btn-tracking").addEventListener("click", () => {
-      $("dash-tab-tests").classList.add("hidden"); $("dash-tab-tracking").classList.remove("hidden");
-      $("tab-btn-tracking").className = "flex-1 py-2.5 rounded-xl bg-teal-700 text-white font-extrabold text-xs sm:text-sm transition";
-      $("tab-btn-tests").className = "flex-1 py-2.5 rounded-xl text-slate-700 hover:bg-slate-100 font-extrabold text-xs sm:text-sm transition";
-    });
+    function setDashboardTab(tabName) {
+      const tabs = [
+        { name: "tests", btn: $("tab-btn-tests"), panel: $("dash-tab-tests") },
+        { name: "archive", btn: $("tab-btn-archive"), panel: $("dash-tab-archive") },
+        { name: "tracking", btn: $("tab-btn-tracking"), panel: $("dash-tab-tracking") }
+      ];
+      tabs.forEach((t) => {
+        const active = t.name === tabName;
+        t.panel.classList.toggle("hidden", !active);
+        t.btn.className = active
+          ? "py-2.5 px-2 rounded-xl bg-teal-700 text-white font-extrabold text-xs sm:text-sm transition"
+          : "py-2.5 px-2 rounded-xl text-slate-700 hover:bg-slate-100 font-extrabold text-xs sm:text-sm transition";
+      });
+    }
+    $("tab-btn-tests").addEventListener("click", () => setDashboardTab("tests"));
+    $("tab-btn-archive").addEventListener("click", () => setDashboardTab("archive"));
+    $("tab-btn-tracking").addEventListener("click", () => setDashboardTab("tracking"));
 
     function showLoginError(msg) { const el = $("login-error"); el.textContent = msg; el.classList.remove("hidden"); }
 
@@ -432,7 +514,7 @@
         ]);
         state.assignedTests = testSnaps.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.weekNumber || 0) - (a.weekNumber || 0));
         state.pastAttempts = attSnaps.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => getAttemptMillis(b) - getAttemptMillis(a));
-        state.weeklyBriefs = wbSnaps.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.weekNumber || 0) - (a.weekNumber || 0));
+        state.weeklyBriefs = wbSnaps.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.weekNumber || 0) - (a.weekNumber || 0) || getBriefTimestampMs(b) - getBriefTimestampMs(a));
         state.studentSummary = sumSnap.exists() ? sumSnap.data() : null;
         state.studyPacks = spSnaps.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
         state.packProgress = {};
@@ -447,7 +529,7 @@
       cur.add(stepId);
       const nextArr = [...cur];
       state.packProgress[packId] = nextArr;
-      renderStudyPacksSection();
+      renderDashboard();
       try {
         await setDoc(doc(db, "studyPackProgress", `${packId}_${state.student.uid}`), {
           packId,
@@ -459,19 +541,18 @@
       } catch (err) { console.error(err); }
     }
 
-    function renderStudyPacksSection() {
-      const box = $("study-packs-container");
-      if (!state.studyPacks.length) { box.classList.add("hidden"); return; }
+    function renderStudyPacksListInto(box, packs, headingTitle = "🎯 Sana Özel Çalışma Paketleri") {
+      if (!packs.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
       box.classList.remove("hidden");
       const solvedTestIds = new Set(state.pastAttempts.map((a) => a.testId));
 
       box.innerHTML = `
         <div class="flex items-center justify-between">
-          <h3 class="text-lg sm:text-xl font-black text-slate-900">🎯 Sana Özel Çalışma Paketleri</h3>
+          <h3 class="text-lg sm:text-xl font-black text-slate-900">${escapeHtml(headingTitle)}</h3>
           <span class="text-xs font-bold text-teal-700">Öğretmeninin senin için hazırladığı görevler</span>
         </div>
         <div class="space-y-4">
-          ${state.studyPacks.map((p) => {
+          ${packs.map((p) => {
             const isEnrich = p.type === "enrichment";
             const steps = p.steps || [];
             const doneSet = new Set(state.packProgress[p.id] || []);
@@ -606,35 +687,14 @@
         </div>`;
     }
 
-    function renderWeeklyBriefCard() {
-      const box = $("weekly-brief-container");
-      if (!state.weeklyBriefs.length) { box.classList.add("hidden"); return; }
-      const b = state.weeklyBriefs[0];
+    function buildWeeklyBriefCardHtml(b, isArchived = false) {
       const spot = b.spotlightByClass?.[state.student.classId];
-      const resources = (Array.isArray(b.resources) ? b.resources : []).filter((r) => {
-        if (!Array.isArray(r.targetClasses) || r.targetClasses.length === 0) return true;
-        return r.targetClasses.includes(state.student.classId);
-      });
+      const resources = Array.isArray(b._visibleResources) ? b._visibleResources : getBriefResourcesForStudent(b);
+      const badgeLabel = isArchived
+        ? `🗂️ GEÇMİŞ HAFTA ${b.weekNumber ? "• H" + b.weekNumber : ""}${b.outcomeCode ? " • " + b.outcomeCode : ""}`
+        : `📖 HAFTANIN KONUSU${b.outcomeCode ? " • " + b.outcomeCode : ""}`;
 
-      box.classList.remove("hidden");
-      box.innerHTML = `
-        <div class="bg-white rounded-3xl p-5 sm:p-6 border-2 border-teal-200 shadow-sm space-y-4">
-          <div class="flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <span class="px-2.5 py-1 rounded-full bg-teal-50 text-teal-800 text-xs font-black">📖 HAFTANIN KONUSU • ${escapeHtml(b.outcomeCode || "")}</span>
-              <h3 class="text-lg sm:text-xl font-black text-slate-900 mt-1">${escapeHtml(b.title)}</h3>
-            </div>
-            ${spot && spot.enabled && spot.name ? `
-              <div class="px-4 py-3 rounded-2xl bg-gradient-to-br from-amber-400 via-yellow-300 to-amber-500 border-2 border-amber-300 text-amber-950 shadow-md flex items-center gap-3">
-                <div class="w-11 h-11 rounded-2xl bg-white/80 flex items-center justify-center text-2xl shadow-xs shrink-0">🏆</div>
-                <div>
-                  <div class="text-[10px] font-black uppercase tracking-wider text-amber-900">✨ ${escapeHtml(state.student.classId)} HAFTANIN ÖĞRENCİSİ</div>
-                  <div class="font-black text-base leading-tight text-slate-900">${escapeHtml(spot.name)}</div>
-                  ${spot.reason ? `<div class="text-[11px] font-bold text-amber-950/90 mt-0.5">${escapeHtml(spot.reason)}</div>` : ""}
-                </div>
-              </div>` : ""}
-          </div>
-
+      const innerContent = `
           ${resources.length ? `
           <div class="space-y-2.5 pt-1">
             <div class="flex items-center justify-between">
@@ -665,7 +725,7 @@
 
           <div class="space-y-2">
             ${(b.branches || []).map((br, idx) => `
-              <details class="group rounded-2xl border border-slate-200 bg-slate-50/60 overflow-hidden" ${idx === 0 ? "open" : ""}>
+              <details class="group rounded-2xl border border-slate-200 bg-slate-50/60 overflow-hidden" ${!isArchived && idx === 0 ? "open" : ""}>
                 <summary class="cursor-pointer px-4 py-3 font-black text-sm text-slate-900 flex items-center justify-between list-none">
                   <span>${escapeHtml(br.title)}</span>
                   <span class="text-teal-700 group-open:rotate-180 transition-transform">▼</span>
@@ -674,9 +734,135 @@
                   ${(br.items || []).map((it) => `<li>${escapeHtml(it)}</li>`).join("")}
                 </ul>
               </details>`).join("")}
+          </div>`;
+
+      if (isArchived) {
+        return `
+          <details class="group bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
+            <summary class="cursor-pointer p-4 sm:p-5 flex flex-wrap items-center justify-between gap-2 list-none hover:bg-slate-50/70 transition">
+              <div class="min-w-0">
+                <span class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-black">${escapeHtml(badgeLabel)}</span>
+                <h4 class="text-base sm:text-lg font-black text-slate-900 mt-1">${escapeHtml(b.title)}</h4>
+                <div class="text-[11px] font-bold text-slate-500 mt-0.5">
+                  ${resources.length ? `🎒 ${resources.length} etkinlik/materyal • ` : ""}${(b.branches || []).length} başlık
+                </div>
+              </div>
+              <span class="px-3 py-1.5 rounded-xl bg-slate-100 text-slate-700 font-black text-xs group-open:rotate-180 transition-transform">▼</span>
+            </summary>
+            <div class="p-4 sm:p-5 pt-2 border-t border-slate-100 space-y-4">
+              ${spot && spot.enabled && spot.name ? `
+                <div class="px-3.5 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-xs flex items-center gap-2.5">
+                  <span class="text-lg">🏆</span>
+                  <div><strong>${escapeHtml(state.student.classId)} Haftanın Öğrencisi:</strong> ${escapeHtml(spot.name)}${spot.reason ? ` — ${escapeHtml(spot.reason)}` : ""}</div>
+                </div>` : ""}
+              ${innerContent}
+            </div>
+          </details>`;
+      }
+
+      return `
+        <div class="bg-white rounded-3xl p-5 sm:p-6 border-2 border-teal-200 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <span class="px-2.5 py-1 rounded-full bg-teal-50 text-teal-800 text-xs font-black">${escapeHtml(badgeLabel)}</span>
+              <h3 class="text-lg sm:text-xl font-black text-slate-900 mt-1">${escapeHtml(b.title)}</h3>
+            </div>
+            ${spot && spot.enabled && spot.name ? `
+              <div class="px-4 py-3 rounded-2xl bg-gradient-to-br from-amber-400 via-yellow-300 to-amber-500 border-2 border-amber-300 text-amber-950 shadow-md flex items-center gap-3">
+                <div class="w-11 h-11 rounded-2xl bg-white/80 flex items-center justify-center text-2xl shadow-xs shrink-0">🏆</div>
+                <div>
+                  <div class="text-[10px] font-black uppercase tracking-wider text-amber-900">✨ ${escapeHtml(state.student.classId)} HAFTANIN ÖĞRENCİSİ</div>
+                  <div class="font-black text-base leading-tight text-slate-900">${escapeHtml(spot.name)}</div>
+                  ${spot.reason ? `<div class="text-[11px] font-bold text-amber-950/90 mt-0.5">${escapeHtml(spot.reason)}</div>` : ""}
+                </div>
+              </div>` : ""}
           </div>
+          ${innerContent}
+        </div>`;
+    }
+
+    function renderTestCardHtml(t, isArchived = false) {
+      const solvedCount = state.pastAttempts.filter((a) => a.testId === t.id).length;
+      const draft = loadExamDraft(t.id);
+      const draftAnsCount = draft && draft.answers ? Object.values(draft.answers).filter(Boolean).length : 0;
+      const hasDraft = Boolean(draft && (draftAnsCount > 0 || (draft.currentIndex || 0) > 0));
+      const cooldownSec = getTestCooldownRemainingSec(t.id);
+      return `<div class="bg-white rounded-3xl p-5 shadow-sm border ${hasDraft ? "border-amber-300 ring-2 ring-amber-100" : (isArchived ? "border-slate-200 bg-slate-50/40" : "border-slate-200")} flex flex-col justify-between gap-4">
+        <div class="space-y-2">
+          <div class="flex items-center justify-between gap-2">
+            <span class="px-2.5 py-1 rounded-full ${isArchived ? "bg-slate-200 text-slate-700" : "bg-teal-50 text-teal-800"} text-xs font-extrabold">${escapeHtml(t.unit || "DKAB")}</span>
+            <span class="text-xs font-extrabold ${hasDraft ? "text-amber-700" : (solvedCount > 0 ? "text-emerald-600" : (isArchived ? "text-slate-500" : "text-amber-600"))}">${hasDraft ? `💾 Yarım Kalan (${draftAnsCount} cevap)` : (solvedCount > 0 ? `✓ ${solvedCount} kez çözüldü` : (isArchived ? "🗂️ Geçmiş Test" : "● Yeni Görev"))}</span>
+          </div>
+          <h4 class="text-lg font-black text-slate-900">${escapeHtml(t.title)}</h4>
+          <p class="text-xs text-slate-500 font-semibold">${escapeHtml(t.subtitle || "")}</p>
         </div>
+        <button type="button" data-start-test="${escapeHtml(t.id)}" class="w-full py-3 rounded-2xl ${cooldownSec > 0 && !hasDraft ? "bg-slate-400 hover:bg-slate-500" : (hasDraft ? "bg-amber-500 hover:bg-amber-600" : (isArchived ? "bg-slate-700 hover:bg-slate-800" : "bg-teal-700 hover:bg-teal-800"))} text-white font-extrabold text-sm shadow-md">${cooldownSec > 0 && !hasDraft ? `⏳ Tekrar için bekle (${cooldownSec} sn)` : (hasDraft ? "▶ Kaldığın Yerden Devam Et →" : (solvedCount > 0 ? "Testi Tekrar Çöz →" : "Sınava Başla →"))}</button>
+      </div>`;
+    }
+
+    function renderWeeklyBriefCard(currentBriefs) {
+      const box = $("weekly-brief-container");
+      if (!currentBriefs.length) { box.classList.add("hidden"); box.innerHTML = ""; return; }
+      box.classList.remove("hidden");
+      box.innerHTML = currentBriefs.map((b) => buildWeeklyBriefCardHtml(b, false)).join("");
+    }
+
+    function renderArchiveTab(split) {
+      const box = $("dash-tab-archive");
+      const totalArchived = split.archivedBriefs.length + split.archivedTests.length + split.archivedStandaloneResources.length + split.archivedPacks.length;
+      const badge = $("tab-archive-count");
+      if (badge) {
+        badge.textContent = String(totalArchived);
+        badge.classList.toggle("hidden", totalArchived === 0);
+      }
+
+      if (totalArchived === 0) {
+        box.innerHTML = `
+          <div class="bg-white rounded-3xl p-8 text-center border border-slate-200 space-y-2">
+            <div class="text-3xl">🗂️</div>
+            <div class="font-black text-slate-800 text-base">Henüz geçmişe taşınan bir içerik yok.</div>
+            <p class="text-xs font-semibold text-slate-500">Haftalık konular, etkinlikler ve testler yayınlandıktan ${ARCHIVE_AFTER_DAYS} gün sonra otomatik olarak burada arşivlenir.</p>
+          </div>`;
+        return;
+      }
+
+      box.innerHTML = `
+        <div class="p-3.5 rounded-2xl bg-slate-100 border border-slate-200 text-xs font-bold text-slate-600 flex items-center justify-between gap-2">
+          <span>🗂️ ${ARCHIVE_AFTER_DAYS} günü geçen haftalık konular, etkinlikler ve testler burada saklanır. İstediğin zaman açıp tekrar edebilirsin.</span>
+        </div>
+
+        ${split.archivedStandaloneResources.length ? `
+          <section class="space-y-3">
+            <h3 class="text-lg font-black text-slate-900">🎒 Geçmiş Etkinlikler, Videolar ve Ödevler</h3>
+            <div class="space-y-2">
+              ${split.archivedStandaloneResources.map((r) => renderWeeklyResourceCard(r)).join("")}
+            </div>
+          </section>` : ""}
+
+        ${split.archivedBriefs.length ? `
+          <section class="space-y-3">
+            <h3 class="text-lg font-black text-slate-900">📖 Geçmiş Haftalık Konular (${split.archivedBriefs.length})</h3>
+            <div class="space-y-3">
+              ${split.archivedBriefs.map((b) => buildWeeklyBriefCardHtml(b, true)).join("")}
+            </div>
+          </section>` : ""}
+
+        ${split.archivedTests.length ? `
+          <section class="space-y-3">
+            <h3 class="text-lg font-black text-slate-900">📝 Geçmiş Testler (${split.archivedTests.length})</h3>
+            <div id="archived-tests-list" class="grid grid-cols-1 md:grid-cols-2 gap-4">
+              ${split.archivedTests.map((t) => renderTestCardHtml(t, true)).join("")}
+            </div>
+          </section>` : ""}
+
+        <section id="archived-study-packs-container" class="hidden space-y-3"></section>
       `;
+
+      box.querySelectorAll("[data-start-test]").forEach((btn) => btn.addEventListener("click", () => startExam(btn.dataset.startTest)));
+      const archPackBox = box.querySelector("#archived-study-packs-container");
+      if (archPackBox && split.archivedPacks.length) {
+        renderStudyPacksListInto(archPackBox, split.archivedPacks, "🎯 Geçmiş Çalışma Paketleri");
+      }
     }
 
     function renderTrackingTab() {
@@ -740,7 +926,8 @@
       const items = [];
       if (!state.student) return items;
 
-      (state.studyPacks || []).forEach((p) => {
+      const split = splitCurrentAndArchive();
+      split.currentPacks.forEach((p) => {
         const done = (state.packProgress[p.id] || []).length;
         const tot = (p.steps || []).length;
         if (tot > 0 && done < tot) {
@@ -774,8 +961,8 @@
         }
       });
 
-      if (state.weeklyBriefs.length) {
-        const b = state.weeklyBriefs[0];
+      if (split.currentBriefs.length) {
+        const b = split.currentBriefs[0];
         items.push({
           id: `wb_${b.id}`,
           icon: "📖",
@@ -901,34 +1088,27 @@
     });
 
     function renderDashboard() {
+      const split = splitCurrentAndArchive();
       $("dash-student-name").textContent = state.student.fullName;
       $("dash-class-badge").textContent = `${state.student.classId} SINIFI`;
-      $("dash-stat-assigned").textContent = state.assignedTests.length;
+      $("dash-stat-assigned").textContent = split.currentTests.length;
       $("dash-stat-attempts").textContent = state.pastAttempts.length;
-      renderStudyPacksSection();
-      renderWeeklyBriefCard();
+      renderStudyPacksListInto($("study-packs-container"), split.currentPacks, "🎯 Sana Özel Çalışma Paketleri");
+      renderWeeklyBriefCard(split.currentBriefs);
+      renderArchiveTab(split);
       renderTrackingTab();
       renderNotifications();
 
       const testsEl = $("assigned-tests-list");
-      testsEl.innerHTML = state.assignedTests.length === 0
-        ? `<div class="col-span-full bg-white rounded-3xl p-8 text-center border border-slate-200 text-slate-500 font-extrabold">Sınıfına şu an atanmış aktif test yok.</div>`
-        : state.assignedTests.map((t) => {
-            const solvedCount = state.pastAttempts.filter((a) => a.testId === t.id).length;
-            const draft = loadExamDraft(t.id);
-            const draftAnsCount = draft && draft.answers ? Object.values(draft.answers).filter(Boolean).length : 0;
-            const hasDraft = Boolean(draft && (draftAnsCount > 0 || (draft.currentIndex || 0) > 0));
-            const cooldownSec = getTestCooldownRemainingSec(t.id);
-            return `<div class="bg-white rounded-3xl p-5 shadow-sm border ${hasDraft ? "border-amber-300 ring-2 ring-amber-100" : "border-slate-200"} flex flex-col justify-between gap-4">
-              <div class="space-y-2">
-                <div class="flex items-center justify-between gap-2"><span class="px-2.5 py-1 rounded-full bg-teal-50 text-teal-800 text-xs font-extrabold">${escapeHtml(t.unit || "DKAB")}</span><span class="text-xs font-extrabold ${hasDraft ? "text-amber-700" : (solvedCount > 0 ? "text-emerald-600" : "text-amber-600")}">${hasDraft ? `💾 Yarım Kalan (${draftAnsCount} cevap)` : (solvedCount > 0 ? `✓ ${solvedCount} kez çözüldü` : "● Yeni Görev")}</span></div>
-                <h4 class="text-lg font-black text-slate-900">${escapeHtml(t.title)}</h4>
-                <p class="text-xs text-slate-500 font-semibold">${escapeHtml(t.subtitle || "")}</p>
-              </div>
-              <button type="button" data-start-test="${escapeHtml(t.id)}" class="w-full py-3 rounded-2xl ${cooldownSec > 0 && !hasDraft ? "bg-slate-400 hover:bg-slate-500" : (hasDraft ? "bg-amber-500 hover:bg-amber-600" : "bg-teal-700 hover:bg-teal-800")} text-white font-extrabold text-sm shadow-md">${cooldownSec > 0 && !hasDraft ? `⏳ Tekrar için bekle (${cooldownSec} sn)` : (hasDraft ? "▶ Kaldığın Yerden Devam Et →" : (solvedCount > 0 ? "Testi Tekrar Çöz →" : "Sınava Başla →"))}</button>
-            </div>`;
-          }).join("");
+      const hasArchivedAny = (split.archivedTests.length + split.archivedBriefs.length + split.archivedStandaloneResources.length) > 0;
+      testsEl.innerHTML = split.currentTests.length === 0
+        ? `<div class="col-span-full bg-white rounded-3xl p-8 text-center border border-slate-200 space-y-3">
+            <div class="text-slate-500 font-extrabold">Son ${ARCHIVE_AFTER_DAYS} günde atanmış güncel bir test bulunmuyor.</div>
+            ${hasArchivedAny ? `<button type="button" id="btn-jump-archive" class="px-4 py-2 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-xs shadow">🗂️ Geçmiş Konu ve Testlere Bak →</button>` : ""}
+          </div>`
+        : split.currentTests.map((t) => renderTestCardHtml(t, false)).join("");
       testsEl.querySelectorAll("[data-start-test]").forEach((btn) => btn.addEventListener("click", () => startExam(btn.dataset.startTest)));
+      testsEl.querySelector("#btn-jump-archive")?.addEventListener("click", () => setDashboardTab("archive"));
 
       const attEl = $("past-attempts-list");
       attEl.innerHTML = state.pastAttempts.length === 0
