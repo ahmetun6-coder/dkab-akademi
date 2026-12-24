@@ -1,7 +1,6 @@
 import {
   adminState, CLASSES, PLATFORM_TITLE, db, doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp,
-  provisionStudentAuthAccount, loadAllAdminData, openStudentDetailModal, regenerateSingleStudentCode,
-  copyToClipboard, generateUniqueAccessCode,
+  provisionStudentAuthAccount, loadAllAdminData, openStudentDetailModal,
   escapeHtml, normalizeCode, classToSlug, setLoading, showToast, downloadCsv, triggerPrintHtml, getGradeFromClass
 } from "./admin-core.js";
 
@@ -13,10 +12,12 @@ function parseStudentLines(rawText) {
   const lines = String(rawText || "").split(/\r?\n/).map((l) => l.trim()).filter(Boolean);
   const out = [];
   for (const line of lines) {
+    // Skip common header lines
     if (/^(sıra|no|okul\s*no|ad\s*soyad|adı\s*soyadı)/i.test(line)) continue;
     let schoolNo = "";
     let fullName = "";
 
+    // Split by tab or semicolon or comma
     if (line.includes("\t") || line.includes(";") || line.includes(",")) {
       const sep = line.includes("\t") ? "\t" : (line.includes(";") ? ";" : ",");
       const parts = line.split(sep).map((p) => p.trim()).filter(Boolean);
@@ -27,6 +28,7 @@ function parseStudentLines(rawText) {
         fullName = parts.join(" ");
       }
     } else {
+      // Plain text: check leading number like "142 Ahmet Yılmaz" or "1. Ahmet Yılmaz"
       const m = line.match(/^(\d+)[\.\-\)\s]+(.+)$/);
       if (m) {
         schoolNo = m[1];
@@ -42,6 +44,22 @@ function parseStudentLines(rawText) {
     }
   }
   return out;
+}
+
+function generateUniqueAccessCode(classId, usedSet) {
+  const prefix = classToSlug(classId) || "5A";
+  for (let i = 0; i < 200; i++) {
+    const num = Math.floor(1000 + Math.random() * 9000); // 4 digits: 5A-4827
+    const display = `${prefix}-${num}`;
+    const norm = normalizeCode(display);
+    if (!usedSet.has(norm)) {
+      usedSet.add(norm);
+      return display;
+    }
+  }
+  const fallback = `${prefix}-${Date.now().toString().slice(-4)}`;
+  usedSet.add(normalizeCode(fallback));
+  return fallback;
 }
 
 export function renderStudentsModule(root) {
@@ -67,6 +85,7 @@ export function renderStudentsModule(root) {
       </div>
       <div class="flex flex-wrap gap-2">
         <button id="btn-regenerate-codes" type="button" class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs sm:text-sm shadow">🔄 Seçili Sınıfın Kodlarını Yenile</button>
+        <button id="btn-print-code-table" type="button" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-xs sm:text-sm shadow">🖨️ A4 Kod Tablosu (PDF)</button>
         <button id="btn-print-login-cards" type="button" class="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-xs sm:text-sm shadow">🪪 A4 Kes–Dağıt Giriş Kartları</button>
         <button id="btn-export-student-csv" type="button" class="px-4 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-extrabold text-xs sm:text-sm shadow">📥 Kod Listesi (CSV)</button>
       </div>
@@ -167,9 +186,8 @@ export function renderStudentsModule(root) {
                   <td class="py-2.5 px-2">
                     <span class="px-2 py-0.5 rounded-full text-[11px] font-black ${s.active !== false ? "bg-emerald-100 text-emerald-800" : "bg-rose-100 text-rose-700"}">${s.active !== false ? "Aktif" : "Pasif"}</span>
                   </td>
-                  <td class="py-2.5 px-2 text-right space-x-1 whitespace-nowrap">
-                    <button type="button" data-open-stu="${escapeHtml(s.uid)}" class="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 font-bold text-xs hover:bg-indigo-100">✏️ Profil</button>
-                    <button type="button" data-regen-one="${escapeHtml(s.uid)}" class="px-2 py-1 rounded-lg bg-rose-50 text-rose-700 border border-rose-200 font-bold text-xs hover:bg-rose-100" title="Sadece bu öğrencinin kodunu yenile">🔄 Kod</button>
+                  <td class="py-2.5 px-2 text-right space-x-1.5 whitespace-nowrap">
+                    <button type="button" data-open-stu="${escapeHtml(s.uid)}" class="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800 font-bold text-xs hover:bg-indigo-100">Analiz</button>
                     <button type="button" data-toggle-stu="${escapeHtml(s.uid)}" class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700 font-bold text-xs hover:bg-slate-200">${s.active !== false ? "Pasife Al" : "Aktifleştir"}</button>
                   </td>
                 </tr>`).join("")}
@@ -179,6 +197,7 @@ export function renderStudentsModule(root) {
     </section>
   `;
 
+  // Wire filters
   root.querySelectorAll(".stu-cls-btn").forEach((b) => {
     b.addEventListener("click", () => { stuClassFilter = b.dataset.stuCls; renderStudentsModule(root); });
   });
@@ -189,6 +208,7 @@ export function renderStudentsModule(root) {
     inp.focus(); inp.setSelectionRange(inp.value.length, inp.value.length);
   });
 
+  // Bulk parse
   root.querySelector("#btn-parse-bulk").addEventListener("click", () => {
     parsedBulkList = parseStudentLines(root.querySelector("#bulk-textarea").value);
     const area = root.querySelector("#bulk-preview-area");
@@ -209,6 +229,7 @@ export function renderStudentsModule(root) {
     btnCreate.classList.remove("hidden");
   });
 
+  // Bulk create in Firebase Auth + Firestore
   root.querySelector("#btn-create-bulk").addEventListener("click", async () => {
     if (!parsedBulkList.length) return;
     const classId = root.querySelector("#bulk-class-select").value;
@@ -253,6 +274,7 @@ export function renderStudentsModule(root) {
     }
   });
 
+  // Single create
   root.querySelector("#single-stu-form").addEventListener("submit", async (e) => {
     e.preventDefault();
     const classId = root.querySelector("#single-stu-class").value;
@@ -277,17 +299,15 @@ export function renderStudentsModule(root) {
     }
   });
 
+  // Row actions
   root.querySelectorAll("[data-open-stu]").forEach((btn) => {
     btn.addEventListener("click", () => openStudentDetailModal(btn.dataset.openStu));
   });
 
-  root.querySelectorAll("[data-regen-one]").forEach((btn) => {
-    btn.addEventListener("click", () => regenerateSingleStudentCode(btn.dataset.regenOne, false));
-  });
-
   root.querySelectorAll("[data-copy-code]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      copyToClipboard(btn.dataset.copyCode, `Kod kopyalandı: ${btn.dataset.copyCode}`);
+      navigator.clipboard?.writeText(btn.dataset.copyCode);
+      showToast(`Kod kopyalandı: ${btn.dataset.copyCode}`);
     });
   });
 
@@ -309,6 +329,7 @@ export function renderStudentsModule(root) {
     });
   });
 
+  // Export CSV
   root.querySelector("#btn-export-student-csv").addEventListener("click", () => {
     const list = filtered.length ? filtered : adminState.students;
     if (!list.length) { showToast("İndirilecek öğrenci yok.", "warn"); return; }
@@ -319,6 +340,62 @@ export function renderStudentsModule(root) {
     );
   });
 
+  // Print A4 Class-by-Class Access Code Table (PDF)
+  root.querySelector("#btn-print-code-table").addEventListener("click", () => {
+    const activeAll = (stuClassFilter === "ALL" ? adminState.students : filtered).filter((s) => s.active !== false);
+    if (!activeAll.length) { showToast("Yazdırılacak aktif öğrenci bulunamadı.", "warn"); return; }
+
+    const studentSiteUrl = window.location.href.replace(/admin\.html.*$/i, "").replace(/\/?$/, "/");
+    const targetClasses = stuClassFilter === "ALL"
+      ? [...new Set(activeAll.map((s) => s.classId))].sort((a, b) => a.localeCompare(b, "tr", { numeric: true }))
+      : [stuClassFilter];
+
+    const pagesHtml = targetClasses.map((clsName, pageIdx) => {
+      const clsList = activeAll
+        .filter((s) => s.classId === clsName)
+        .sort((a, b) => (a.fullName || "").localeCompare(b.fullName || "", "tr"));
+      const isPrimary = String(clsName || "").trim().startsWith("4");
+      const schoolTitle = isPrimary ? "TOBB İLKOKULU • DKAB AKADEMİ" : "TOBB MİLLİ İRADE ORTAOKULU • DKAB AKADEMİ";
+
+      return `
+        <div style="font-family:'Nunito','DejaVu Sans',system-ui,sans-serif; color:#0f172a; padding:12px 16px; ${pageIdx > 0 ? "page-break-before:always; break-before:page;" : ""}">
+          <div style="margin-bottom:14px;">
+            <div style="font-size:10px; font-weight:800; color:#475569; letter-spacing:0.6px; text-transform:uppercase;">${escapeHtml(schoolTitle)}</div>
+            <div style="font-size:22px; font-weight:900; color:#0f172a; line-height:1.2; margin-top:2px;">${escapeHtml(clsName)} Sınıfı Öğrenci Erişim Kodları</div>
+            <div style="font-size:11px; font-weight:700; color:#0f766e; margin-top:3px;">Giriş Adresi: ${escapeHtml(studentSiteUrl)}</div>
+          </div>
+
+          <table style="width:100%; border-collapse:collapse; font-size:11.5px; border:1px solid #cbd5e1;">
+            <thead>
+              <tr style="background:#0f766e; color:#ffffff;">
+                <th style="padding:8px 6px; text-align:center; width:46px; border:1px solid #0d9488; font-weight:800;">Sıra</th>
+                <th style="padding:8px 8px; text-align:center; width:74px; border:1px solid #0d9488; font-weight:800;">Okul No</th>
+                <th style="padding:8px 12px; text-align:left; border:1px solid #0d9488; font-weight:800;">Ad Soyad</th>
+                <th style="padding:8px 10px; text-align:center; width:130px; border:1px solid #0d9488; font-weight:800;">Erişim Kodu</th>
+              </tr>
+            </thead>
+            <tbody>
+              ${clsList.map((s, idx) => `
+                <tr style="background:${idx % 2 === 0 ? "#ffffff" : "#f8fafc"}; page-break-inside:avoid;">
+                  <td style="padding:6.5px 6px; text-align:center; border:1px solid #e2e8f0; color:#475569; font-weight:700;">${idx + 1}</td>
+                  <td style="padding:6.5px 8px; text-align:center; border:1px solid #e2e8f0; color:#0f172a; font-weight:800;">${escapeHtml(s.schoolNo || "-")}</td>
+                  <td style="padding:6.5px 12px; text-align:left; border:1px solid #e2e8f0; color:#0f172a; font-weight:700;">${escapeHtml(s.fullName)}</td>
+                  <td style="padding:6.5px 10px; text-align:center; border:1px solid #e2e8f0; color:#0f766e; font-weight:900; letter-spacing:0.6px;">${escapeHtml(s.accessCode)}</td>
+                </tr>`).join("")}
+            </tbody>
+          </table>
+
+          <div style="margin-top:12px; padding-left:8px; border-left:3px solid #0f766e; font-size:10.5px; color:#334155; font-weight:700;">
+            Not: Her öğrenci yalnızca kendi adının karşısındaki erişim kodu ile giriş yapmalıdır.
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    triggerPrintHtml(pagesHtml);
+  });
+
+  // Print A4 Cut-and-Distribute Login Cards
   root.querySelector("#btn-print-login-cards").addEventListener("click", () => {
     const list = (filtered.length ? filtered : adminState.students).filter((s) => s.active !== false);
     if (!list.length) { showToast("Yazdırılacak aktif öğrenci bulunamadı.", "warn"); return; }
@@ -348,6 +425,7 @@ export function renderStudentsModule(root) {
     triggerPrintHtml(html);
   });
 
+  // Veri Kayıpsız Sınıf Kodlarını Yenileme (Eski kodu iptal eder, sınav/yoklama verilerini yeni koda taşır)
   root.querySelector("#btn-regenerate-codes").addEventListener("click", async () => {
     if (stuClassFilter === "ALL") {
       showToast("Kod yenilemek için önce aşağıdan tek bir sınıf (örn: 5/A) seçin.", "warn");
@@ -380,6 +458,7 @@ export function renderStudentsModule(root) {
           const newNorm = normalizeCode(newCode);
           const { uid: newUid } = await provisionStudentAuthAccount(newNorm);
 
+          // 1. Yeni öğrenci ve kullanıcı profilini oluştur
           await setDoc(doc(db, "students", newUid), {
             fullName: stu.fullName,
             schoolNo: stu.schoolNo || "",
@@ -396,6 +475,7 @@ export function renderStudentsModule(root) {
             createdAt: serverTimestamp()
           });
 
+          // 2. Geçmiş sınav girişimlerini ve cevaplarını yeni UID'ye taşı
           const stuAttempts = adminState.attempts.filter((a) => a.studentUid === oldUid);
           const migratedTests = new Set();
           for (const att of stuAttempts) {
@@ -404,6 +484,7 @@ export function renderStudentsModule(root) {
             migratedTests.add(att.testId);
           }
 
+          // 3. Tamamlanan test kilitlerini (completedTests) taşı
           for (const tid of migratedTests) {
             const oldLockRef = doc(db, "completedTests", `${tid}_${oldUid}`);
             const oldLockSnap = await getDoc(oldLockRef);
@@ -416,6 +497,7 @@ export function renderStudentsModule(root) {
             }
           }
 
+          // 4. Sınıf içi yoklama/ödev/davranış kayıtlarını taşı
           for (const sess of adminState.classroomSessions) {
             if (sess.records && sess.records[oldUid]) {
               const updatedRecords = { ...sess.records };
@@ -425,6 +507,7 @@ export function renderStudentsModule(root) {
             }
           }
 
+          // 4b. Öğrenci sınıf içi özetini (studentSummaries) yeni UID'ye taşı
           try {
             const oldSumRef = doc(db, "studentSummaries", oldUid);
             const oldSumSnap = await getDoc(oldSumRef);
@@ -434,6 +517,7 @@ export function renderStudentsModule(root) {
             }
           } catch {}
 
+          // 5. Eski kodun profilini sil (eski kodla girişi anında engeller)
           await deleteDoc(doc(db, "students", oldUid));
           try { await deleteDoc(doc(db, "users", oldUid)); } catch {}
           okCount++;
