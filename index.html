@@ -35,7 +35,7 @@
       }
     }
   </style>
-  <script src="firebase-config.js"></script>
+  <script src="firebase-config.js?v=20261224"></script>
 </head>
 <body class="min-h-screen flex flex-col">
 
@@ -94,17 +94,10 @@
               class="w-full px-4 py-3 rounded-xl border-2 border-slate-200 focus:border-teal-600 focus:outline-none text-base font-bold text-slate-800" />
           </div>
           <div>
-            <label for="inp-class" class="block text-sm font-extrabold text-slate-700 mb-1.5">Sınıf Seçimi</label>
-            <select id="inp-class" required
-              class="w-full px-4 py-3 rounded-xl border-2 border-slate-200 focus:border-teal-600 focus:outline-none text-base font-extrabold text-slate-800 bg-white">
-              <option value="">Sınıfını seç...</option>
-            </select>
-          </div>
-          <div>
             <label for="inp-code" class="block text-sm font-extrabold text-slate-700 mb-1.5">Özel Erişim Kodu</label>
             <input id="inp-code" type="text" required autocomplete="off" placeholder="Örn: 5A-4827"
               class="w-full px-4 py-3 rounded-xl border-2 border-slate-200 focus:border-teal-600 focus:outline-none text-base font-extrabold uppercase tracking-wider text-slate-800" />
-            <p class="text-xs text-slate-500 mt-1">Öğretmeninin sana özel verdiği erişim kodunu gir.</p>
+            <p class="text-xs text-slate-500 mt-1">Öğretmeninin sana özel verdiği erişim kodunu gir; sınıfın otomatik olarak tanınır.</p>
           </div>
           <div id="login-error" class="hidden p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-700 text-xs sm:text-sm font-bold"></div>
           <button id="btn-login-submit" type="submit" class="w-full py-3.5 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white font-extrabold text-base shadow-lg transition">Giriş Yap</button>
@@ -316,7 +309,6 @@
     import { getFirestore, doc, getDoc, setDoc, addDoc, collection, query, where, getDocs, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
     const FIREBASE_CONFIG = window.DKAB_FIREBASE_CONFIG || { apiKey: "BURAYA_API_KEY", projectId: "BURAYA_PROJECT_ID" };
-    const AVAILABLE_CLASSES = Array.isArray(window.DKAB_CLASSES) && window.DKAB_CLASSES.length ? window.DKAB_CLASSES : ["5/A", "5/B", "5/C", "5/D"];
     const isFirebaseConfigured = Boolean(FIREBASE_CONFIG.apiKey && !FIREBASE_CONFIG.apiKey.startsWith("BURAYA_"));
     const REPEAT_COOLDOWN_MS = 2 * 60 * 1000; // Aynı testi tekrar göndermek için 2 dakika bekleme kilidi
 
@@ -363,31 +355,6 @@
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
 
-    function populateClassSelect(list) {
-      const sel = $("inp-class");
-      if (!sel) return;
-      const prev = sel.value;
-      const unique = [...new Set((list || []).filter(Boolean))];
-      sel.innerHTML = `<option value="">Sınıfını seç...</option>` +
-        unique.map((cls) => `<option value="${escapeHtml(cls)}">${escapeHtml(cls)}</option>`).join("");
-      if (prev && unique.includes(prev)) sel.value = prev;
-    }
-    populateClassSelect(AVAILABLE_CLASSES);
-
-    (async function syncLoginClassList() {
-      if (!isFirebaseConfigured || !db) return;
-      try {
-        const cfgSnap = await getDoc(doc(db, "behaviorPresets", "config_class_list"));
-        if (cfgSnap.exists() && Array.isArray(cfgSnap.data().items) && cfgSnap.data().items.length) {
-          populateClassSelect(cfgSnap.data().items);
-          return;
-        }
-        const clsSnaps = await getDocs(collection(db, "classes"));
-        const fromCol = clsSnaps.docs.map((d) => d.data().name || d.data().classId || d.id).filter(Boolean);
-        if (fromCol.length) populateClassSelect(fromCol);
-      } catch {}
-    })();
-
     $("tab-btn-tests").addEventListener("click", () => {
       $("dash-tab-tests").classList.remove("hidden"); $("dash-tab-tracking").classList.add("hidden");
       $("tab-btn-tests").className = "flex-1 py-2.5 rounded-xl bg-teal-700 text-white font-extrabold text-xs sm:text-sm transition";
@@ -403,21 +370,28 @@
 
     $("login-form").addEventListener("submit", async (e) => {
       e.preventDefault(); $("login-error").classList.add("hidden");
-      const fullName = $("inp-fullname").value.trim(), selectedClass = $("inp-class").value, normCode = normalizeCode($("inp-code").value.trim());
-      if (!fullName || !selectedClass || normCode.length < 5) { showLoginError("Lütfen tüm alanları eksiksiz doldur."); return; }
+      const fullName = $("inp-fullname").value.trim(), normCode = normalizeCode($("inp-code").value.trim());
+      if (!fullName || normCode.length < 5) { showLoginError("Lütfen ad soyad ve erişim kodunu eksiksiz doldur."); return; }
       setLoading(true, "Kimlik doğrulanıyor...");
       try {
         const cred = await signInWithEmailAndPassword(auth, `stu_${normCode.toLowerCase()}@dkabakademi.local`, `Dkab#${normCode}`);
         const stuSnap = await getDoc(doc(db, "students", cred.user.uid));
         if (!stuSnap.exists() || stuSnap.data().active === false) { await signOut(auth); throw new Error("Bu erişim kodu artık geçerli değil."); }
         const stu = stuSnap.data();
-        if (stu.classId !== selectedClass || normalizeTr(stu.fullName) !== normalizeTr(fullName)) { await signOut(auth); throw new Error("Ad soyad veya sınıf bilgisi erişim koduyla uyuşmuyor."); }
+        // Kişisel erişim kodu + Ad Soyad doğrulaması yeterlidir; öğrenci otomatik olarak kayıtlı olduğu şubeye (örn. 4/B (1)) yönlendirilir.
+        if (normalizeTr(stu.fullName) !== normalizeTr(fullName)) {
+          await signOut(auth);
+          throw new Error("Ad soyad bilgisi erişim koduyla uyuşmuyor.");
+        }
         state.student = { uid: cred.user.uid, ...stu };
         $("hdr-student-info").textContent = `${state.student.fullName} • ${state.student.classId}`;
         await loadStudentDashboardData();
         showView("view-dashboard");
       } catch (err) {
-        showLoginError(err.message || "Erişim kodu hatalı.");
+        const msg = err?.code && String(err.code).includes("auth/")
+          ? "Erişim kodu hatalı. Lütfen kodunu kontrol edip tekrar dene."
+          : (err.message || "Erişim kodu hatalı.");
+        showLoginError(msg);
       } finally { setLoading(false); }
     });
 
@@ -807,7 +781,7 @@
           icon: "📖",
           title: "Haftanın Konusu Yayınlandı",
           body: b.title,
-          meta: b.outcomeCode ? `Kazanım ${b.outcomeCode}` : "Haftalık Özet",
+          meta: b.outcomeCode ? `Öğrenme Çıktısı ${b.outcomeCode}` : "Haftalık Özet",
           action: () => {
             $("notif-dropdown").classList.add("hidden");
             $("tab-btn-tests").click();
