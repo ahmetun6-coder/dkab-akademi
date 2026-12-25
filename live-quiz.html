@@ -74,6 +74,25 @@
           <div class="text-xs text-slate-400 font-bold">Yükleniyor...</div>
         </div>
       </div>
+
+      <!-- MY QUIZ RESULTS & LEADERBOARDS -->
+      <div class="bg-white/5 border border-white/10 rounded-3xl p-5 sm:p-6 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h2 class="font-black text-base sm:text-lg text-white">📊 Yarışma Sonuçlarım & Sıralamalar</h2>
+            <p class="text-[11px] font-bold text-slate-400">Katıldığın canlı ve bireysel yarışmaların ayrıntılı sonuçları ile genel sıralamalar</p>
+          </div>
+          <div class="flex items-center gap-1.5">
+            <button type="button" data-res-filter="all" class="res-flt-btn px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-black text-[11px]">Tümü</button>
+            <button type="button" data-res-filter="live" class="res-flt-btn px-2.5 py-1 rounded-lg bg-white/10 text-slate-200 font-extrabold text-[11px]">🚀 Canlı</button>
+            <button type="button" data-res-filter="solo" class="res-flt-btn px-2.5 py-1 rounded-lg bg-white/10 text-slate-200 font-extrabold text-[11px]">🎮 Bireysel</button>
+            <button id="btn-refresh-results" type="button" title="Yenile" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-white font-black text-[11px]">↻</button>
+          </div>
+        </div>
+        <div id="my-results-list" class="space-y-3">
+          <div class="text-xs text-slate-400 font-bold">Sonuçlar yükleniyor...</div>
+        </div>
+      </div>
     </section>
 
     <!-- VIEW 2: LOBBY -->
@@ -149,13 +168,31 @@
         <div id="podium-top3" class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end pt-2"></div>
         <div id="podium-my-summary" class="p-4 rounded-2xl bg-white/10 font-black text-sm text-teal-200"></div>
         <div id="podium-save-badge" class="hidden inline-block px-4 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-extrabold"></div>
-        <div class="flex justify-center gap-3">
-          <button id="btn-podium-home" type="button" class="px-6 py-3 rounded-2xl bg-amber-400 text-slate-950 font-black text-sm shadow">Yeni Yarışma / Ana Ekran</button>
-          <a href="index.html" class="px-6 py-3 rounded-2xl bg-white/15 text-white font-black text-sm">Panele Dön</a>
+        <div class="flex flex-wrap justify-center gap-2.5">
+          <button id="btn-podium-review" type="button" class="px-5 py-3 rounded-2xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-black text-sm shadow">📋 Kendi Cevaplarımı İncele</button>
+          <button id="btn-podium-home" type="button" class="px-5 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow">Yeni Yarışma / Ana Ekran</button>
+          <a href="index.html" class="px-5 py-3 rounded-2xl bg-white/15 hover:bg-white/25 text-white font-black text-sm">Panele Dön</a>
         </div>
       </div>
     </section>
 
+  <!-- RESULT & LEADERBOARD DETAIL MODAL -->
+  <div id="result-detail-modal" class="hidden fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+    <div class="bg-slate-900 border border-white/15 rounded-3xl max-w-2xl w-full max-h-[88vh] flex flex-col shadow-2xl overflow-hidden animate-pop">
+      <div class="px-5 py-4 bg-slate-800/90 border-b border-white/10 flex items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div id="rdm-badge" class="text-[11px] font-black text-amber-300 uppercase tracking-wider"></div>
+          <h3 id="rdm-title" class="font-black text-base sm:text-lg text-white truncate">Yarışma Detayı</h3>
+        </div>
+        <button id="btn-rdm-close" type="button" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white font-black text-base shrink-0">✕</button>
+      </div>
+      <div id="rdm-tabs" class="px-5 pt-3 flex gap-2">
+        <button type="button" id="rdm-tab-mine" class="flex-1 py-2 rounded-xl bg-teal-600 text-white font-black text-xs sm:text-sm transition">📋 Kendi Cevaplarım</button>
+        <button type="button" id="rdm-tab-rank" class="flex-1 py-2 rounded-xl bg-white/10 text-slate-200 font-black text-xs sm:text-sm transition">🏆 Yarışma Sıralaması</button>
+      </div>
+      <div id="rdm-body" class="p-5 overflow-y-auto space-y-4 flex-1"></div>
+    </div>
+  </div>
   </main>
 
   <script type="module">
@@ -476,6 +513,7 @@
         student = { uid: user.uid, ...snap.data() };
         $("hdr-stu").textContent = `${student.fullName} • ${student.classId}`;
         loadSoloQuizzes();
+        loadMyQuizResults();
         tryAutoReconnectLiveRoom();
       }
     });
@@ -1199,12 +1237,346 @@
     }
 
     $("btn-solo-next").addEventListener("click", () => { soloIdx++; runSoloQuestion(); });
+    $("btn-podium-review").addEventListener("click", () => {
+      const qs = mode === "live" ? (roomData?.questions || []) : (soloQuiz?.questions || []);
+      const title = mode === "live" ? (roomData?.title || "Canlı Yarışma") : (soloQuiz?.title || "Bireysel Yarışma");
+      const playersList = mode === "live"
+        ? allPlayers
+        : [{ uid: student.uid, name: student.fullName, classId: student.classId, avatar: selectedAvatar, score: myScore, answers: myAnswers }];
+      const me = playersList.find((p) => p.uid === student.uid) || {
+        uid: student.uid, name: student.fullName, classId: student.classId, avatar: selectedAvatar, score: myScore, answers: myAnswers
+      };
+      openStudentResultModal({
+        roomCode: mode === "live" ? roomCode : `solo_${soloQuiz?.id || ""}`,
+        title,
+        isSolo: mode === "solo",
+        questions: qs,
+        players: playersList,
+        myPlayer: { ...me, score: myScore, answers: myAnswers },
+        sortMs: Date.now()
+      }, "mine");
+    });
+
     $("btn-podium-home").addEventListener("click", () => {
       resetGameVars();
       stopBgMusic(true);
       showView("v-home");
       loadSoloQuizzes();
+      loadMyQuizResults();
     });
+
+    // ========================================================================
+    // 📊 ÖĞRENCİ YARIŞMA SONUÇLARI & GENEL SIRALAMALAR
+    // ========================================================================
+    let myQuizResultsCache = [];
+    let activeResultFilter = "all"; // "all" | "live" | "solo"
+    let activeModalResult = null;
+    let activeModalTab = "mine"; // "mine" | "rank"
+
+    function toMsSafe(val) {
+      if (!val) return 0;
+      if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+      if (val?.toMillis) return val.toMillis();
+      if (typeof val?.seconds === "number") return val.seconds * 1000;
+      const t = new Date(val).getTime();
+      return Number.isFinite(t) ? t : 0;
+    }
+
+    function fmtDateShort(val) {
+      const ms = toMsSafe(val);
+      if (!ms) return "";
+      try {
+        return new Date(ms).toLocaleString("tr-TR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" });
+      } catch { return ""; }
+    }
+
+    function calcPlayerStats(p, totalQ) {
+      const ans = p?.answers && typeof p.answers === "object" ? p.answers : {};
+      let correct = 0, wrong = 0, blank = 0, earnedSum = 0;
+      for (let i = 0; i < totalQ; i++) {
+        const a = ans[String(i)];
+        if (!a || !a.option) blank++;
+        else if (a.isCorrect) { correct++; earnedSum += Number(a.earned || 0); }
+        else wrong++;
+      }
+      const pct = totalQ > 0 ? Math.round((correct / totalQ) * 100) : 0;
+      const score = Math.max(Number(p?.score || 0), earnedSum);
+      return { ...p, correct, wrong, blank, pct, score };
+    }
+
+    async function loadMyQuizResults() {
+      if (!student) return;
+      const listEl = $("my-results-list");
+      if (listEl) listEl.innerHTML = `<div class="text-xs text-slate-400 font-bold">Sonuçlar yükleniyor...</div>`;
+      try {
+        const [roomsSnap, quizzesSnap] = await Promise.all([
+          getDocs(collection(db, "liveRooms")),
+          getDocs(collection(db, "liveQuizzes")).catch(() => ({ docs: [] }))
+        ]);
+        const quizzesById = new Map(quizzesSnap.docs.map((d) => [d.id, { id: d.id, ...d.data() }]));
+
+        const enriched = await Promise.all(roomsSnap.docs.map(async (d) => {
+          const r = { roomCode: d.id, ...d.data() };
+          const isSolo = Boolean(r.isSoloBucket || String(r.roomCode).startsWith("solo_"));
+          const quizId = r.quizId || (isSolo ? String(r.roomCode).replace(/^solo_/, "") : "");
+          const qRef = quizId ? quizzesById.get(quizId) : null;
+          const qs = (Array.isArray(r.questions) && r.questions.length) ? r.questions : (qRef?.questions || []);
+          const totalQ = qs.length || Number(r.totalQuestions || 0);
+
+          try {
+            const pSnap = await getDocs(collection(db, "liveRooms", r.roomCode, "players"));
+            const players = pSnap.docs
+              .map((p) => calcPlayerStats({ uid: p.id, ...p.data() }, totalQ))
+              .sort((a, b) => b.score - a.score || b.correct - a.correct);
+
+            const myPlayer = players.find((p) => p.uid === student.uid) || null;
+            const hasSameClass = players.some((p) => p.classId === student.classId);
+
+            // Gösterim kuralı: Öğrencinin katıldığı tüm yarışmalar (canlı + bireysel) VEYA kendi sınıfının tamamlanmış canlı yarışmaları
+            const shouldShow = Boolean(myPlayer) || (!isSolo && !r.active && players.length > 0 && hasSameClass);
+            if (!shouldShow) return null;
+
+            const latestMs = myPlayer
+              ? (toMsSafe(myPlayer.lastPlayedAt) || toMsSafe(myPlayer.lastSyncAt) || toMsSafe(r.createdAt) || toMsSafe(myPlayer.joinedAt))
+              : (toMsSafe(r.createdAt) || toMsSafe(r.updatedAt));
+
+            return {
+              roomCode: r.roomCode,
+              title: qRef?.title || r.title || (isSolo ? "Bireysel Yarışma" : "Canlı Yarışma"),
+              isSolo,
+              questions: qs,
+              totalQ,
+              players,
+              myPlayer,
+              sortMs: latestMs
+            };
+          } catch {
+            return null;
+          }
+        }));
+
+        myQuizResultsCache = enriched.filter(Boolean).sort((a, b) => (b.sortMs || 0) - (a.sortMs || 0));
+        renderMyResultsList();
+      } catch (err) {
+        console.warn("loadMyQuizResults err:", err);
+        if (listEl) listEl.innerHTML = `<div class="text-xs text-slate-400 font-bold">Sonuçlar şu an yüklenemedi.</div>`;
+      }
+    }
+
+    function renderMyResultsList() {
+      const listEl = $("my-results-list");
+      if (!listEl) return;
+      const filtered = myQuizResultsCache.filter((r) => {
+        if (activeResultFilter === "live") return !r.isSolo;
+        if (activeResultFilter === "solo") return r.isSolo;
+        return true;
+      });
+
+      if (!filtered.length) {
+        listEl.innerHTML = `<div class="p-4 rounded-2xl bg-white/5 border border-white/10 text-center text-xs font-bold text-slate-400">Henüz görüntülenecek yarışma sonucu yok.</div>`;
+        return;
+      }
+
+      listEl.innerHTML = filtered.map((r, idx) => {
+        const me = r.myPlayer;
+        const myRank = me ? (r.players.findIndex((p) => p.uid === student.uid) + 1) : 0;
+        const top1 = r.players[0];
+        const badgeHtml = r.isSolo
+          ? `<span class="px-2 py-0.5 rounded-lg bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-[10px] font-black">🎮 Bireysel</span>`
+          : `<span class="px-2 py-0.5 rounded-lg bg-indigo-500/25 border border-indigo-400/40 text-indigo-200 text-[10px] font-black">🚀 Canlı Yarışma</span>`;
+
+        return `
+          <div class="p-4 rounded-2xl bg-white/10 border border-white/15 space-y-3">
+            <div class="flex flex-wrap items-start justify-between gap-2">
+              <div class="min-w-0">
+                <div class="flex flex-wrap items-center gap-1.5">
+                  ${badgeHtml}
+                  ${r.sortMs ? `<span class="text-[10px] font-bold text-slate-300">📅 ${escapeHtml(fmtDateShort(r.sortMs))}</span>` : ""}
+                </div>
+                <div class="font-black text-white text-sm sm:text-base mt-1">${escapeHtml(r.title)}</div>
+              </div>
+              ${me ? `
+                <div class="text-right shrink-0">
+                  <div class="text-base font-black text-amber-300">${me.score} Puan</div>
+                  <div class="text-[11px] font-extrabold text-teal-200">#${myRank} / ${r.players.length} • %${me.pct}</div>
+                </div>` : `
+                <div class="text-right shrink-0">
+                  <div class="text-xs font-black text-slate-300">${r.players.length} Katılımcı</div>
+                  ${top1 ? `<div class="text-[11px] font-bold text-amber-300">🥇 ${escapeHtml(top1.name)}</div>` : ""}
+                </div>`}
+            </div>
+
+            ${me ? `
+              <div class="flex flex-wrap gap-1.5 text-[11px] font-black">
+                <span class="px-2.5 py-1 rounded-lg bg-emerald-500/20 text-emerald-200">✓ ${me.correct} Doğru</span>
+                <span class="px-2.5 py-1 rounded-lg bg-rose-500/20 text-rose-200">✕ ${me.wrong} Yanlış</span>
+                <span class="px-2.5 py-1 rounded-lg bg-amber-500/20 text-amber-200">○ ${me.blank} Boş</span>
+              </div>` : ""}
+
+            <div class="flex flex-wrap gap-2 pt-1">
+              ${me ? `<button type="button" data-open-res="${idx}" data-open-tab="mine" class="flex-1 min-w-[140px] py-2 px-3 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-black text-xs shadow">📋 Kendi Cevaplarım</button>` : ""}
+              <button type="button" data-open-res="${idx}" data-open-tab="rank" class="flex-1 min-w-[140px] py-2 px-3 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow">🏆 Yarışma Sıralaması (${r.players.length})</button>
+            </div>
+          </div>`;
+      }).join("");
+
+      listEl.querySelectorAll("[data-open-res]").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const item = filtered[Number(btn.dataset.openRes)];
+          if (!item) return;
+          openStudentResultModal(item, btn.dataset.openTab || "rank");
+        });
+      });
+    }
+
+    function openStudentResultModal(resObj, initialTab = "mine") {
+      activeModalResult = resObj;
+      activeModalTab = (initialTab === "mine" && resObj.myPlayer) ? "mine" : "rank";
+      $("rdm-badge").textContent = resObj.isSolo ? "🎮 BİREYSEL TEKRAR SONUCU" : `🚀 CANLI YARIŞMA SONUCU`;
+      $("rdm-title").textContent = resObj.title || "Yarışma";
+      $("rdm-tab-mine").classList.toggle("hidden", !resObj.myPlayer);
+      $("result-detail-modal").classList.remove("hidden");
+      renderStudentResultModalBody();
+    }
+
+    function renderStudentResultModalBody() {
+      if (!activeModalResult) return;
+      const r = activeModalResult;
+      const isMine = activeModalTab === "mine" && Boolean(r.myPlayer);
+
+      $("rdm-tab-mine").className = isMine
+        ? "flex-1 py-2 rounded-xl bg-teal-600 text-white font-black text-xs sm:text-sm transition"
+        : "flex-1 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-black text-xs sm:text-sm transition";
+      $("rdm-tab-rank").className = !isMine
+        ? "flex-1 py-2 rounded-xl bg-amber-400 text-slate-950 font-black text-xs sm:text-sm transition"
+        : "flex-1 py-2 rounded-xl bg-white/10 hover:bg-white/20 text-slate-200 font-black text-xs sm:text-sm transition";
+
+      const body = $("rdm-body");
+      if (isMine) {
+        const me = calcPlayerStats(r.myPlayer, (r.questions || []).length);
+        const myRank = r.players.findIndex((p) => p.uid === student.uid) + 1;
+        const ansMap = me.answers || {};
+        const qs = Array.isArray(r.questions) ? r.questions : [];
+        const hist = Array.isArray(me.history) ? me.history : [];
+
+        body.innerHTML = `
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2 text-center">
+            <div class="p-3 rounded-2xl bg-white/10 border border-white/10"><div class="text-xl font-black text-amber-300">${me.score}</div><div class="text-[10px] font-bold text-slate-300">Puan</div></div>
+            <div class="p-3 rounded-2xl bg-white/10 border border-white/10"><div class="text-xl font-black text-teal-300">%${me.pct}</div><div class="text-[10px] font-bold text-slate-300">Başarı</div></div>
+            <div class="p-3 rounded-2xl bg-emerald-500/20 border border-emerald-400/30"><div class="text-xl font-black text-emerald-300">${me.correct}</div><div class="text-[10px] font-bold text-emerald-200">Doğru</div></div>
+            <div class="p-3 rounded-2xl bg-rose-500/20 border border-rose-400/30"><div class="text-xl font-black text-rose-300">${me.wrong}</div><div class="text-[10px] font-bold text-rose-200">Yanlış</div></div>
+            <div class="p-3 rounded-2xl bg-amber-500/20 border border-amber-400/30 col-span-2 sm:col-span-1"><div class="text-xl font-black text-amber-200">${myRank > 0 ? `#${myRank}` : me.blank}</div><div class="text-[10px] font-bold text-amber-100">${myRank > 0 ? "Sıralaman" : "Boş"}</div></div>
+          </div>
+
+          ${hist.length > 1 ? `
+          <div class="p-3.5 rounded-2xl bg-indigo-500/15 border border-indigo-400/30 space-y-2">
+            <div class="text-xs font-black text-indigo-200">📜 Bireysel Deneme Geçmişin (${hist.length} kez)</div>
+            <div class="space-y-1.5 text-xs">
+              ${hist.map((h) => `
+                <div class="px-3 py-2 rounded-xl bg-slate-950/50 flex flex-wrap items-center justify-between gap-2 font-bold text-slate-200">
+                  <span>Deneme #${h.attemptNumber || "-"} • ${escapeHtml(fmtDateShort(h.finishedAt))}</span>
+                  <span class="text-amber-300 font-black">${h.score} Puan (${h.correct}D / ${h.wrong}Y • %${h.pct})</span>
+                </div>`).join("")}
+            </div>
+          </div>` : ""}
+
+          <div class="space-y-2.5">
+            <div class="text-xs font-black text-teal-300 uppercase tracking-wide">Soru Bazında Cevapların (${qs.length} Soru)</div>
+            ${qs.map((q, idx) => {
+              const a = ansMap[String(idx)];
+              const isBlank = !a || !a.option;
+              const isCor = !isBlank && a.isCorrect;
+              const boxCls = isBlank
+                ? "bg-amber-500/10 border-amber-400/40"
+                : (isCor ? "bg-emerald-500/15 border-emerald-400/40" : "bg-rose-500/15 border-rose-400/40");
+              const statusTxt = isBlank ? "○ Boş" : (isCor ? `✓ Doğru (+${a.earned || 0} Puan)` : "✕ Yanlış");
+              const statusCol = isBlank ? "text-amber-300" : (isCor ? "text-emerald-300" : "text-rose-300");
+              return `
+                <div class="p-3.5 rounded-2xl border ${boxCls} space-y-1.5 text-xs sm:text-sm">
+                  <div class="flex items-center justify-between gap-2 font-black">
+                    <span class="text-slate-300">Soru ${idx + 1}</span>
+                    <span class="${statusCol}">${statusTxt}</span>
+                  </div>
+                  <div class="font-extrabold text-white leading-snug">${escapeHtml(q.stem)}</div>
+                  <div class="grid grid-cols-1 sm:grid-cols-2 gap-1.5 pt-1 text-xs">
+                    <div class="p-2 rounded-xl bg-slate-950/50 text-slate-200 font-bold">
+                      Senin Cevabın: <span class="${isCor ? "text-emerald-300" : isBlank ? "text-amber-300" : "text-rose-300"} font-black">${isBlank ? "Boş Bırakıldı" : `${escapeHtml(a.option)}) ${escapeHtml(q.options?.[a.option] || "")}`}</span>
+                    </div>
+                    <div class="p-2 rounded-xl bg-emerald-950/60 border border-emerald-500/30 text-emerald-200 font-bold">
+                      Doğru Cevap: <span class="text-emerald-300 font-black">${escapeHtml(q.correctOption)}) ${escapeHtml(q.options?.[q.correctOption] || "")}</span>
+                    </div>
+                  </div>
+                  ${a?.bonusNote ? `<div class="text-[11px] font-black text-amber-300">✨ ${escapeHtml(a.bonusNote)}</div>` : ""}
+                </div>`;
+            }).join("")}
+          </div>`;
+      } else {
+        const players = r.players || [];
+        const top3 = players.slice(0, 3);
+        const maxScore = Math.max(1000, players[0]?.score || 1000);
+        body.innerHTML = `
+          ${top3.length ? `
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-center">
+            ${top3.map((p, i) => {
+              const medal = i === 0 ? "🥇 1." : i === 1 ? "🥈 2." : "🥉 3.";
+              const cardCls = i === 0 ? "bg-amber-400/20 border-amber-400" : i === 1 ? "bg-slate-300/15 border-slate-300/40" : "bg-orange-400/15 border-orange-400/40";
+              return `
+                <div class="p-3.5 rounded-2xl border ${cardCls} space-y-1">
+                  <div class="text-2xl">${escapeHtml(p.avatar || "🌟")}</div>
+                  <div class="text-[11px] font-black text-amber-300">${medal}</div>
+                  <div class="font-black text-white text-sm truncate">${escapeHtml(p.name)}</div>
+                  <div class="text-[11px] font-bold text-slate-300">${escapeHtml(p.classId || "")} • %${p.pct}</div>
+                  <div class="text-base font-black text-teal-300">${p.score} Puan</div>
+                </div>`;
+            }).join("")}
+          </div>` : ""}
+
+          <div class="space-y-2">
+            <div class="text-xs font-black text-amber-300 uppercase tracking-wide">Tüm Sıralama (${players.length} Öğrenci)</div>
+            ${players.map((p, idx) => {
+              const isMe = p.uid === student.uid;
+              const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`;
+              const pctW = Math.min(100, Math.round(((p.score || 0) / maxScore) * 100));
+              return `
+                <div class="p-3 rounded-2xl border ${isMe ? "bg-amber-400/20 border-amber-400" : "bg-white/5 border-white/10"} space-y-1.5">
+                  <div class="flex items-center justify-between gap-2 text-xs sm:text-sm font-black">
+                    <span class="truncate">${medal} ${escapeHtml(p.avatar || "🌟")} ${escapeHtml(p.name)} <span class="text-slate-400 font-bold text-xs">(${escapeHtml(p.classId || "-")})</span> ${isMe ? `<span class="text-amber-300">(Sen)</span>` : ""}</span>
+                    <span class="text-amber-300 shrink-0">${p.score} Puan</span>
+                  </div>
+                  <div class="flex items-center justify-between text-[11px] font-bold text-slate-300">
+                    <span>✓ ${p.correct}D • ✕ ${p.wrong}Y • ○ ${p.blank}B</span>
+                    <span class="text-teal-300 font-black">%${p.pct}</span>
+                  </div>
+                  <div class="w-full h-2 bg-slate-800 rounded-full overflow-hidden">
+                    <div class="h-full bg-gradient-to-r from-teal-400 to-amber-400" style="width:${Math.max(4, pctW)}%"></div>
+                  </div>
+                </div>`;
+            }).join("")}
+          </div>`;
+      }
+    }
+
+    document.querySelectorAll(".res-flt-btn").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        activeResultFilter = btn.dataset.resFilter;
+        document.querySelectorAll(".res-flt-btn").forEach((b) => {
+          const on = b.dataset.resFilter === activeResultFilter;
+          b.className = on
+            ? "res-flt-btn px-2.5 py-1 rounded-lg bg-amber-400 text-slate-950 font-black text-[11px]"
+            : "res-flt-btn px-2.5 py-1 rounded-lg bg-white/10 text-slate-200 font-extrabold text-[11px]";
+        });
+        renderMyResultsList();
+      });
+    });
+
+    $("btn-refresh-results").addEventListener("click", () => loadMyQuizResults());
+    $("btn-rdm-close").addEventListener("click", () => $("result-detail-modal").classList.add("hidden"));
+    $("result-detail-modal").addEventListener("click", (e) => {
+      if (e.target.id === "result-detail-modal") $("result-detail-modal").classList.add("hidden");
+    });
+    $("rdm-tab-mine").addEventListener("click", () => { activeModalTab = "mine"; renderStudentResultModalBody(); });
+    $("rdm-tab-rank").addEventListener("click", () => { activeModalTab = "rank"; renderStudentResultModalBody(); });
+
   </script>
 </body>
 </html>

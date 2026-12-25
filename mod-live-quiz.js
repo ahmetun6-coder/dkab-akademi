@@ -9,7 +9,8 @@ let liveQuizzes = [];
 let liveRoomReports = [];
 let selectedReportRoomCode = null;
 let reportClassFilter = "ALL";
-let reportModeFilter = "all"; // "all" | "live" | "solo"
+let reportModeFilter = "combined"; // "combined" | "all" | "live" | "solo"
+let reportTimeFilter = "today19"; // "today19" | "today" | "all"
 let activeTab = "list"; // "list" | "create" | "reports" | "host"
 let draftQuestions = [];
 let editingQuizId = null;
@@ -736,6 +737,50 @@ function renderListTab(container, root) {
   });
 }
 
+
+function getReportTimeCutoffMs(timeFilter) {
+  const now = new Date();
+  if (timeFilter === "today19") {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 19, 0, 0, 0);
+    return d.getTime();
+  }
+  if (timeFilter === "today") {
+    const d = new Date(now.getFullYear(), now.getMonth(), now.getDate(), 0, 0, 0, 0);
+    return d.getTime();
+  }
+  return 0;
+}
+
+function buildCombinedParticipants(classFilter = "ALL", timeFilter = "today19") {
+  const cutoff = getReportTimeCutoffMs(timeFilter);
+  const rows = [];
+  const allClassesSet = new Set();
+
+  liveRoomReports.forEach((room) => {
+    const stats = computeRoomAnalytics(room, "ALL");
+    const roomFallbackMs = toMillisSafe(room.createdAt) || toMillisSafe(room.sortMs);
+    stats.playerStats.forEach((p) => {
+      if (p.classId) allClassesSet.add(p.classId);
+      const ansArr = Object.values(p.answers || {});
+      const lastAnsMs = ansArr.reduce((mx, a) => Math.max(mx, toMillisSafe(a?.at)), 0);
+      const playMs = toMillisSafe(p.lastPlayedAt) || toMillisSafe(p.lastSyncAt) || lastAnsMs || toMillisSafe(p.joinedAt) || roomFallbackMs;
+      if (cutoff > 0 && playMs > 0 && playMs < cutoff) return;
+      if (classFilter !== "ALL" && p.classId !== classFilter) return;
+      rows.push({
+        room,
+        player: p,
+        isSolo: Boolean(room.isSolo),
+        quizTitle: room.title || (room.isSolo ? "Bireysel Yarışma" : "Canlı Yarışma"),
+        roomCode: room.roomCode,
+        playMs
+      });
+    });
+  });
+
+  rows.sort((a, b) => (b.playMs || 0) - (a.playMs || 0) || (b.player.score || 0) - (a.player.score || 0));
+  return { rows, classes: [...allClassesSet].sort() };
+}
+
 // ============================================================================
 // 📊 YARIŞMA RAPORLARI SEKMESİ (CANLI + BİREYSEL)
 // ============================================================================
@@ -752,6 +797,139 @@ function renderReportsTab(container, root) {
 
   const liveCount = liveRoomReports.filter((r) => !r.isSolo).length;
   const soloCount = liveRoomReports.filter((r) => r.isSolo).length;
+
+  if (reportModeFilter === "combined") {
+    const comb = buildCombinedParticipants(reportClassFilter, reportTimeFilter);
+    const liveRowsCnt = comb.rows.filter((x) => !x.isSolo).length;
+    const soloRowsCnt = comb.rows.filter((x) => x.isSolo).length;
+    const uniqueStudents = new Set(comb.rows.map((x) => x.player.uid)).size;
+
+    container.innerHTML = `
+      <div class="space-y-5">
+        <section class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" data-rep-mode="combined" class="px-3 py-1.5 rounded-xl text-xs font-black bg-amber-500 text-slate-950 shadow-xs">🔥 Tüm Katılımcılar (Canlı + Bireysel)</button>
+              <button type="button" data-rep-mode="all" class="px-3 py-1.5 rounded-xl text-xs font-black bg-slate-100 text-slate-700 hover:bg-slate-200">Oturumlar (${liveRoomReports.length})</button>
+              <button type="button" data-rep-mode="live" class="px-3 py-1.5 rounded-xl text-xs font-black bg-indigo-50 text-indigo-800 hover:bg-indigo-100">🚀 Canlı (${liveCount})</button>
+              <button type="button" data-rep-mode="solo" class="px-3 py-1.5 rounded-xl text-xs font-black bg-emerald-50 text-emerald-800 hover:bg-emerald-100">🎮 Bireysel (${soloCount})</button>
+            </div>
+            <button id="btn-rep-refresh" type="button" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-xs">↻ Yenile</button>
+          </div>
+
+          <div class="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button type="button" data-rep-time="today19" class="px-3 py-1.5 rounded-xl text-xs font-black ${reportTimeFilter === "today19" ? "bg-teal-700 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}">🕖 Bugün 19:00'dan Beri</button>
+              <button type="button" data-rep-time="today" class="px-3 py-1.5 rounded-xl text-xs font-black ${reportTimeFilter === "today" ? "bg-teal-700 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}">📅 Bugün Tümü</button>
+              <button type="button" data-rep-time="all" class="px-3 py-1.5 rounded-xl text-xs font-black ${reportTimeFilter === "all" ? "bg-teal-700 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}">🗓️ Tüm Zamanlar</button>
+            </div>
+            <div class="flex flex-wrap items-center gap-2">
+              ${comb.classes.length > 1 ? `
+                <select id="comb-class-filter" class="px-3 py-1.5 rounded-xl border-2 border-slate-200 bg-white text-xs font-extrabold text-slate-800">
+                  <option value="ALL" ${reportClassFilter === "ALL" ? "selected" : ""}>Tüm Sınıflar</option>
+                  ${comb.classes.map((c) => `<option value="${escapeHtml(c)}" ${reportClassFilter === c ? "selected" : ""}>${escapeHtml(c)}</option>`).join("")}
+                </select>` : ""}
+              <button id="btn-comb-csv" type="button" class="px-3 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow">📥 Excel (CSV)</button>
+            </div>
+          </div>
+        </section>
+
+        <section class="bg-white rounded-3xl p-5 sm:p-6 border-2 border-amber-200 shadow-sm space-y-4">
+          <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+            <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200"><div class="text-2xl font-black text-slate-900">${uniqueStudents}</div><div class="text-[11px] font-extrabold text-slate-500">Farklı Öğrenci</div></div>
+            <div class="p-3 rounded-2xl bg-amber-50 border border-amber-200"><div class="text-2xl font-black text-amber-800">${comb.rows.length}</div><div class="text-[11px] font-extrabold text-amber-700">Toplam Katılım</div></div>
+            <div class="p-3 rounded-2xl bg-indigo-50 border border-indigo-200"><div class="text-2xl font-black text-indigo-800">${liveRowsCnt}</div><div class="text-[11px] font-extrabold text-indigo-700">🚀 Canlı Katılım</div></div>
+            <div class="p-3 rounded-2xl bg-emerald-50 border border-emerald-200"><div class="text-2xl font-black text-emerald-800">${soloRowsCnt}</div><div class="text-[11px] font-extrabold text-emerald-700">🎮 Bireysel Katılım</div></div>
+          </div>
+
+          ${comb.rows.length === 0 ? `
+            <div class="p-6 rounded-2xl bg-slate-50 border border-slate-200 text-center text-sm font-bold text-slate-500">Seçili zaman aralığında kayıtlı katılım bulunamadı.</div>
+          ` : `
+          <div class="overflow-x-auto rounded-2xl border border-slate-200">
+            <table class="w-full text-xs sm:text-sm border-collapse">
+              <thead>
+                <tr class="bg-slate-800 text-white text-left">
+                  <th class="p-2.5 text-center w-10">#</th>
+                  <th class="p-2.5">Öğrenci</th>
+                  <th class="p-2.5">Sınıf</th>
+                  <th class="p-2.5">Tür / Yarışma</th>
+                  <th class="p-2.5 text-center">D / Y / B</th>
+                  <th class="p-2.5 text-center">Başarı</th>
+                  <th class="p-2.5 text-right">Puan</th>
+                  <th class="p-2.5 text-center">Saat</th>
+                  <th class="p-2.5 text-center">Detay</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-200 bg-white font-bold">
+                ${comb.rows.map((item, idx) => {
+                  const p = item.player;
+                  const pctCls = p.pct >= 80 ? "bg-emerald-100 text-emerald-800" : p.pct >= 50 ? "bg-amber-100 text-amber-900" : "bg-rose-100 text-rose-800";
+                  const modeBadge = item.isSolo
+                    ? `<span class="px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 text-[10px] font-black">🎮 Bireysel</span>`
+                    : `<span class="px-2 py-0.5 rounded-lg bg-indigo-100 text-indigo-800 text-[10px] font-black">🚀 Canlı</span>`;
+                  return `
+                    <tr class="hover:bg-slate-50 transition">
+                      <td class="p-2.5 text-center font-black text-slate-500">${idx + 1}</td>
+                      <td class="p-2.5 font-black text-slate-900 whitespace-nowrap">${escapeHtml(p.avatar || "🌟")} ${escapeHtml(p.name)}</td>
+                      <td class="p-2.5 text-slate-600 whitespace-nowrap">${escapeHtml(p.classId || "-")}</td>
+                      <td class="p-2.5">${modeBadge} <span class="text-xs text-slate-700 font-extrabold ml-1">${escapeHtml(item.quizTitle)}</span></td>
+                      <td class="p-2.5 text-center whitespace-nowrap"><span class="text-emerald-700">${p.correct}</span> / <span class="text-rose-700">${p.wrong}</span> / <span class="text-amber-700">${p.blank}</span></td>
+                      <td class="p-2.5 text-center"><span class="px-2 py-0.5 rounded-lg text-xs font-black ${pctCls}">%${p.pct}</span></td>
+                      <td class="p-2.5 text-right font-black text-teal-800">${p.score}</td>
+                      <td class="p-2.5 text-center text-[11px] text-slate-500 whitespace-nowrap">${item.playMs ? escapeHtml(formatDateTr(item.playMs)) : "-"}</td>
+                      <td class="p-2.5 text-center">
+                        <button type="button" data-comb-idx="${idx}" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-black text-xs">İncele</button>
+                      </td>
+                    </tr>`;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>`}
+        </section>
+      </div>
+    `;
+
+    container.querySelectorAll("[data-rep-mode]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        reportModeFilter = btn.dataset.repMode;
+        reportClassFilter = "ALL";
+        renderReportsTab(container, root);
+      });
+    });
+    container.querySelectorAll("[data-rep-time]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        reportTimeFilter = btn.dataset.repTime;
+        renderReportsTab(container, root);
+      });
+    });
+    container.querySelector("#comb-class-filter")?.addEventListener("change", (e) => {
+      reportClassFilter = e.target.value;
+      renderReportsTab(container, root);
+    });
+    container.querySelector("#btn-rep-refresh")?.addEventListener("click", async () => {
+      setLoading(true, "Raporlar yenileniyor...");
+      try { await fetchLiveRoomReports(); } finally { setLoading(false); }
+      renderCurrentView(root);
+    });
+    container.querySelectorAll("[data-comb-idx]").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        const item = comb.rows[Number(btn.dataset.combIdx)];
+        if (item) openPlayerReportModal(item.room, item.player);
+      });
+    });
+    container.querySelector("#btn-comb-csv")?.addEventListener("click", () => {
+      const headers = ["Sıra", "Ad Soyad", "Sınıf", "Tür", "Yarışma", "Doğru", "Yanlış", "Boş", "Başarı (%)", "Puan", "Tarih/Saat"];
+      const csvRows = comb.rows.map((item, i) => [
+        i + 1, item.player.name, item.player.classId || "-", item.isSolo ? "Bireysel" : "Canlı",
+        item.quizTitle, item.player.correct, item.player.wrong, item.player.blank, item.player.pct, item.player.score,
+        item.playMs ? formatDateTr(item.playMs) : "-"
+      ]);
+      downloadCsv(`dkab-tum-katilimcilar-${reportTimeFilter}.csv`, headers, csvRows);
+      showToast("Birleşik Excel (CSV) raporu indirildi.");
+    });
+    return;
+  }
+
   const visibleRooms = liveRoomReports.filter((r) => {
     if (reportModeFilter === "live") return !r.isSolo;
     if (reportModeFilter === "solo") return r.isSolo;
@@ -771,9 +949,10 @@ function renderReportsTab(container, root) {
       <section class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <div class="flex flex-wrap items-center gap-1.5">
-            <button type="button" data-rep-mode="all" class="px-3 py-1.5 rounded-xl text-xs font-black transition ${reportModeFilter === "all" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}">Tümü (${liveRoomReports.length})</button>
-            <button type="button" data-rep-mode="live" class="px-3 py-1.5 rounded-xl text-xs font-black transition ${reportModeFilter === "live" ? "bg-indigo-700 text-white" : "bg-indigo-50 text-indigo-800 hover:bg-indigo-100"}">🚀 Canlı Oturumlar (${liveCount})</button>
-            <button type="button" data-rep-mode="solo" class="px-3 py-1.5 rounded-xl text-xs font-black transition ${reportModeFilter === "solo" ? "bg-emerald-700 text-white" : "bg-emerald-50 text-emerald-800 hover:bg-emerald-100"}">🎮 Bireysel Oynayanlar (${soloCount})</button>
+            <button type="button" data-rep-mode="combined" class="px-3 py-1.5 rounded-xl text-xs font-black transition ${reportModeFilter === "combined" ? "bg-amber-500 text-slate-950 shadow-xs" : "bg-amber-50 text-amber-900 hover:bg-amber-100"}">🔥 Tüm Katılımcılar (Canlı + Bireysel)</button>
+            <button type="button" data-rep-mode="all" class="px-3 py-1.5 rounded-xl text-xs font-black transition ${reportModeFilter === "all" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}">Oturumlar (${liveRoomReports.length})</button>
+            <button type="button" data-rep-mode="live" class="px-3 py-1.5 rounded-xl text-xs font-black transition ${reportModeFilter === "live" ? "bg-indigo-700 text-white" : "bg-indigo-50 text-indigo-800 hover:bg-indigo-100"}">🚀 Canlı (${liveCount})</button>
+            <button type="button" data-rep-mode="solo" class="px-3 py-1.5 rounded-xl text-xs font-black transition ${reportModeFilter === "solo" ? "bg-emerald-700 text-white" : "bg-emerald-50 text-emerald-800 hover:bg-emerald-100"}">🎮 Bireysel (${soloCount})</button>
           </div>
           <button id="btn-rep-refresh" type="button" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-xs">↻ Yenile</button>
         </div>
