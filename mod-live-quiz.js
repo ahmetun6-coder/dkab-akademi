@@ -9,6 +9,7 @@ let liveQuizzes = [];
 let liveRoomReports = [];
 let selectedReportRoomCode = null;
 let reportClassFilter = "ALL";
+let reportModeFilter = "all"; // "all" | "live" | "solo"
 let activeTab = "list"; // "list" | "create" | "reports" | "host"
 let draftQuestions = [];
 let editingQuizId = null;
@@ -370,24 +371,124 @@ async function fetchLiveQuizzes() {
   }
 }
 
+// Bireysel açık yarışmalar için liveRooms/solo_{quizId} üst dokümanını güvence altına alır
+// (Güvenlik kuralları üst oda dokümanı arıyorsa öğrencilerin bireysel sonuç kaydı kesintisiz çalışır)
+async function ensureSoloBucketForQuiz(quiz, existingRoomsMap = null) {
+  if (!quiz?.id) return;
+  const bucketId = `solo_${quiz.id}`;
+  const existing = existingRoomsMap ? existingRoomsMap.get(bucketId) : null;
+  const qLen = (quiz.questions || []).length;
+  if (existing && existing.title === quiz.title && (existing.questions || []).length === qLen) {
+    return;
+  }
+  try {
+    await setDoc(doc(db, "liveRooms", bucketId), {
+      roomCode: bucketId,
+      quizId: quiz.id,
+      title: quiz.title || "Bireysel Yarışma",
+      timePerQuestion: quiz.timePerQuestion || 20,
+      totalQuestions: qLen,
+      questions: quiz.questions || [],
+      phase: "solo",
+      isSoloBucket: true,
+      active: false,
+      createdAt: existing?.createdAt || quiz.createdAt || serverTimestamp(),
+      updatedAt: serverTimestamp()
+    }, { merge: true });
+  } catch (err) {
+    console.warn("ensureSoloBucketForQuiz warn:", err);
+  }
+}
+
 async function fetchLiveRoomReports() {
   try {
     const roomsSnap = await getDocs(collection(db, "liveRooms"));
-    const rawRooms = roomsSnap.docs.map((d) => ({ roomCode: d.id, ...d.data() }))
-      .sort((a, b) => toMillisSafe(b.createdAt) - toMillisSafe(a.createdAt));
+    const rawRoomsMap = new Map();
+    roomsSnap.docs.forEach((d) => {
+      rawRoomsMap.set(d.id, { roomCode: d.id, ...d.data() });
+    });
 
-    const enriched = await Promise.all(rawRooms.map(async (r) => {
+    // Bireysel açık tüm yarışmaların solo üst dokümanlarını sessizce hazırla
+    await Promise.all(
+      liveQuizzes
+        .filter((q) => !q.liveOnly)
+        .map((q) => ensureSoloBucketForQuiz(q, rawRoomsMap))
+    );
+
+    const quizzesById = new Map(liveQuizzes.map((q) => [q.id, q]));
+    const reports = [];
+    const seenSoloQuizIds = new Set();
+
+    // 1) Mevcut tüm liveRooms kayıtlarını (canlı + solo) oku
+    const enrichedRooms = await Promise.all([...rawRoomsMap.values()].map(async (r) => {
+      const isSolo = Boolean(r.isSoloBucket || String(r.roomCode).startsWith("solo_"));
+      const quizId = r.quizId || (isSolo ? String(r.roomCode).replace(/^solo_/, "") : "");
+      const quizRef = quizId ? quizzesById.get(quizId) : null;
+      if (isSolo && quizId) seenSoloQuizIds.add(quizId);
+
       try {
         const pSnap = await getDocs(collection(db, "liveRooms", r.roomCode, "players"));
         const players = pSnap.docs.map((p) => ({ uid: p.id, ...p.data() }))
           .sort((a, b) => (b.score || 0) - (a.score || 0) || (b.correctCount || 0) - (a.correctCount || 0));
-        return { ...r, players };
+
+        const latestPlayMs = players.reduce((mx, p) => Math.max(mx, toMillisSafe(p.lastPlayedAt) || toMillisSafe(p.joinedAt)), 0);
+        return {
+          ...r,
+          isSolo,
+          quizId: quizId || r.quizId || "",
+          title: quizRef?.title || r.title || (isSolo ? "Bireysel Yarışma" : "Canlı Yarışma"),
+          questions: (Array.isArray(r.questions) && r.questions.length ? r.questions : (quizRef?.questions || [])),
+          totalQuestions: (Array.isArray(r.questions) && r.questions.length ? r.questions.length : (quizRef?.questions?.length || r.totalQuestions || 0)),
+          players,
+          sortMs: isSolo ? (latestPlayMs || toMillisSafe(r.updatedAt) || toMillisSafe(r.createdAt)) : (toMillisSafe(r.createdAt) || latestPlayMs)
+        };
       } catch {
-        return { ...r, players: [] };
+        return { ...r, isSolo, players: [], sortMs: toMillisSafe(r.createdAt) };
       }
     }));
 
-    liveRoomReports = enriched;
+    enrichedRooms.forEach((r) => {
+      // Bireysel kovası boşsa ve yarışma gizliyse listeyi kalabalıklaştırma
+      if (r.isSolo) {
+        const qObj = quizzesById.get(r.quizId);
+        if (r.players.length > 0 || (qObj && !qObj.liveOnly)) {
+          reports.push(r);
+        }
+      } else {
+        reports.push(r);
+      }
+    });
+
+    // 2) Henüz üst dokümanı olmayan ama liveQuizzes içinde bulunan yarışmaların solo players alt koleksiyonunu da tara
+    const missingQuizzes = liveQuizzes.filter((q) => !seenSoloQuizIds.has(q.id));
+    await Promise.all(missingQuizzes.map(async (q) => {
+      const bucketId = `solo_${q.id}`;
+      try {
+        const pSnap = await getDocs(collection(db, "liveRooms", bucketId, "players"));
+        const players = pSnap.docs.map((p) => ({ uid: p.id, ...p.data() }))
+          .sort((a, b) => (b.score || 0) - (a.score || 0) || (b.correctCount || 0) - (a.correctCount || 0));
+        if (players.length > 0 || !q.liveOnly) {
+          const latestPlayMs = players.reduce((mx, p) => Math.max(mx, toMillisSafe(p.lastPlayedAt) || toMillisSafe(p.joinedAt)), 0);
+          reports.push({
+            roomCode: bucketId,
+            quizId: q.id,
+            title: q.title,
+            questions: q.questions || [],
+            totalQuestions: (q.questions || []).length,
+            isSolo: true,
+            isSoloBucket: true,
+            active: false,
+            phase: "solo",
+            createdAt: q.createdAt,
+            players,
+            sortMs: latestPlayMs || toMillisSafe(q.updatedAt) || toMillisSafe(q.createdAt)
+          });
+        }
+      } catch {}
+    }));
+
+    liveRoomReports = reports.sort((a, b) => (b.sortMs || 0) - (a.sortMs || 0));
+
     if (!selectedReportRoomCode || !liveRoomReports.some((r) => r.roomCode === selectedReportRoomCode)) {
       const withPlayers = liveRoomReports.find((r) => r.players.length > 0);
       selectedReportRoomCode = (withPlayers || liveRoomReports[0])?.roomCode || null;
@@ -423,6 +524,10 @@ function computeRoomAnalytics(room, classFilter = "ALL") {
       blank,
       pct,
       score: Number(p.score || 0),
+      bestScore: Number(p.bestScore || p.score || 0),
+      attemptCount: Number(p.attemptCount || (p.completed ? 1 : 0)),
+      completed: room?.isSolo ? Boolean(p.completed) : true,
+      lastPlayedAt: toMillisSafe(p.lastPlayedAt) || toMillisSafe(p.joinedAt),
       streak: Number(p.streak || 0)
     };
   }).sort((a, b) => b.score - a.score || b.correct - a.correct);
@@ -465,7 +570,8 @@ function computeRoomAnalytics(room, classFilter = "ALL") {
 
 export async function renderLiveQuizModule(root) {
   stopHostListeners();
-  await Promise.all([fetchLiveQuizzes(), fetchLiveRoomReports()]);
+  await fetchLiveQuizzes();
+  await fetchLiveRoomReports();
   renderCurrentView(root);
 }
 
@@ -481,7 +587,7 @@ function renderCurrentView(root) {
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 class="text-2xl font-black text-slate-900">🏆 Canlı Yarışma Odası</h2>
-        <p class="text-xs sm:text-sm text-slate-500 font-semibold">Sınırsız soru ekleyin, canlı yarışma başlatın ve geçmiş yarışmaların detaylı raporlarını inceleyin.</p>
+        <p class="text-xs sm:text-sm text-slate-500 font-semibold">Sınırsız soru ekleyin, canlı yarışma başlatın; hem canlı hem bireysel oynayanların raporlarını inceleyin.</p>
       </div>
       <div class="flex flex-wrap gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs">
         <button type="button" data-lq-tab="list" class="px-3.5 py-2 rounded-xl text-xs font-extrabold ${activeTab === "list" ? "bg-teal-700 text-white" : "text-slate-700 hover:bg-slate-100"}">📚 Yarışmalarım (${liveQuizzes.length})</button>
@@ -499,7 +605,7 @@ function renderCurrentView(root) {
         draftQuestions = [];
       }
       if (activeTab === "reports") {
-        setLoading(true, "Yarışma raporları yükleniyor...");
+        setLoading(true, "Canlı ve bireysel raporlar yükleniyor...");
         try { await fetchLiveRoomReports(); } finally { setLoading(false); }
       }
       renderCurrentView(root);
@@ -530,8 +636,10 @@ function renderListTab(container, root) {
   container.innerHTML = `
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
       ${liveQuizzes.map((q) => {
-        const quizRooms = liveRoomReports.filter((r) => r.quizId === q.id || r.title === q.title);
-        const latestRoom = quizRooms[0] || null;
+        const liveSessions = liveRoomReports.filter((r) => !r.isSolo && (r.quizId === q.id || r.title === q.title));
+        const soloReport = liveRoomReports.find((r) => r.isSolo && (r.quizId === q.id || r.roomCode === `solo_${q.id}`)) || null;
+        const latestLive = liveSessions[0] || null;
+        const soloCount = soloReport ? (soloReport.players || []).length : 0;
         return `
         <div class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between gap-4">
           <div class="space-y-2">
@@ -545,12 +653,14 @@ function renderListTab(container, root) {
             <div class="flex flex-wrap gap-1.5 text-xs font-bold">
               <span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">📋 ${(q.questions || []).length} Soru</span>
               <span class="px-2.5 py-1 rounded-lg bg-teal-50 text-teal-800">🏫 ${(q.assignedClasses || []).join(", ") || "Tüm Sınıflar"}</span>
-              ${quizRooms.length ? `<span class="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800">📊 ${quizRooms.length} Oturum</span>` : ""}
+              ${liveSessions.length ? `<span class="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800">🚀 ${liveSessions.length} Canlı</span>` : ""}
+              ${soloCount > 0 ? `<span class="px-2.5 py-1 rounded-lg bg-emerald-50 text-emerald-800">🎮 ${soloCount} Bireysel</span>` : ""}
             </div>
           </div>
           <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
-            <button type="button" data-host-quiz="${escapeHtml(q.id)}" class="flex-1 min-w-[130px] py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-black text-xs shadow">🚀 Canlı Oda Aç</button>
-            ${latestRoom ? `<button type="button" data-open-report="${escapeHtml(latestRoom.roomCode)}" class="px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs shadow">📊 Rapor</button>` : ""}
+            <button type="button" data-host-quiz="${escapeHtml(q.id)}" class="flex-1 min-w-[125px] py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-black text-xs shadow">🚀 Canlı Oda Aç</button>
+            ${latestLive ? `<button type="button" data-open-report="${escapeHtml(latestLive.roomCode)}" data-open-mode="live" class="px-3 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs shadow">📊 Canlı Rapor</button>` : ""}
+            ${soloReport ? `<button type="button" data-open-report="${escapeHtml(soloReport.roomCode)}" data-open-mode="solo" class="px-3 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow">🎮 Bireysel (${soloCount})</button>` : ""}
             <button type="button" data-toggle-solo="${escapeHtml(q.id)}" class="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-xs">${q.liveOnly ? "Bireysele Aç" : "Gizle"}</button>
             <button type="button" data-edit-quiz="${escapeHtml(q.id)}" class="px-3 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-extrabold text-xs">Düzenle</button>
             <button type="button" data-del-quiz="${escapeHtml(q.id)}" class="px-3 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold text-xs">Sil</button>
@@ -567,6 +677,7 @@ function renderListTab(container, root) {
   container.querySelectorAll("[data-open-report]").forEach((btn) => {
     btn.addEventListener("click", () => {
       selectedReportRoomCode = btn.dataset.openReport;
+      reportModeFilter = btn.dataset.openMode || "all";
       reportClassFilter = "ALL";
       activeTab = "reports";
       renderCurrentView(root);
@@ -577,10 +688,15 @@ function renderListTab(container, root) {
     btn.addEventListener("click", async () => {
       const q = liveQuizzes.find((x) => x.id === btn.dataset.toggleSolo);
       if (!q) return;
+      const nextLiveOnly = !q.liveOnly;
       setLoading(true, "Güncelleniyor...");
       try {
-        await updateDoc(doc(db, "liveQuizzes", q.id), { liveOnly: !q.liveOnly });
+        await updateDoc(doc(db, "liveQuizzes", q.id), { liveOnly: nextLiveOnly });
+        if (!nextLiveOnly) {
+          await ensureSoloBucketForQuiz({ ...q, liveOnly: false });
+        }
         await fetchLiveQuizzes();
+        await fetchLiveRoomReports();
         showToast(q.liveOnly ? "Yarışma bireysel oynamaya açıldı." : "Yarışma sadece canlı mod (gizli) yapıldı.");
         renderCurrentView(root);
       } catch (err) { showToast(err.message, "err"); } finally { setLoading(false); }
@@ -605,6 +721,7 @@ function renderListTab(container, root) {
       try {
         await deleteDoc(doc(db, "liveQuizzes", btn.dataset.delQuiz));
         await fetchLiveQuizzes();
+        await fetchLiveRoomReports();
         showToast("Yarışma silindi.");
         renderCurrentView(root);
       } catch (err) { showToast(err.message, "err"); } finally { setLoading(false); }
@@ -613,62 +730,92 @@ function renderListTab(container, root) {
 }
 
 // ============================================================================
-// 📊 YARIŞMA RAPORLARI SEKMESİ
+// 📊 YARIŞMA RAPORLARI SEKMESİ (CANLI + BİREYSEL)
 // ============================================================================
 function renderReportsTab(container, root) {
   if (!liveRoomReports.length) {
     container.innerHTML = `
       <div class="bg-white rounded-3xl p-8 text-center border border-slate-200 space-y-3">
         <div class="text-4xl">📊</div>
-        <div class="font-black text-slate-900 text-lg">Henüz Canlı Yarışma Kaydı Bulunamadı</div>
-        <p class="text-xs text-slate-500 font-semibold max-w-md mx-auto">Bir canlı yarışma odası açtığınızda katılan öğrenciler, puanlar ve soru bazlı doğruluk oranları otomatik olarak burada raporlanır.</p>
+        <div class="font-black text-slate-900 text-lg">Henüz Yarışma Kaydı Bulunamadı</div>
+        <p class="text-xs text-slate-500 font-semibold max-w-md mx-auto">Canlı yarışma açtığınızda veya öğrenciler bireysel tekrar çözdüğünde puanlar ve soru bazlı doğruluk oranları otomatik olarak burada raporlanır.</p>
       </div>`;
     return;
   }
 
-  const selectedRoom = liveRoomReports.find((r) => r.roomCode === selectedReportRoomCode) || liveRoomReports[0];
-  selectedReportRoomCode = selectedRoom.roomCode;
-  const stats = computeRoomAnalytics(selectedRoom, reportClassFilter);
-  const top3 = stats.playerStats.slice(0, 3);
+  const liveCount = liveRoomReports.filter((r) => !r.isSolo).length;
+  const soloCount = liveRoomReports.filter((r) => r.isSolo).length;
+  const visibleRooms = liveRoomReports.filter((r) => {
+    if (reportModeFilter === "live") return !r.isSolo;
+    if (reportModeFilter === "solo") return r.isSolo;
+    return true;
+  });
+
+  let selectedRoom = visibleRooms.find((r) => r.roomCode === selectedReportRoomCode) || visibleRooms[0] || null;
+  if (selectedRoom) selectedReportRoomCode = selectedRoom.roomCode;
+
+  const stats = selectedRoom ? computeRoomAnalytics(selectedRoom, reportClassFilter) : null;
+  const top3 = stats ? stats.playerStats.slice(0, 3) : [];
+  const isSoloSelected = Boolean(selectedRoom?.isSolo);
 
   container.innerHTML = `
     <div class="space-y-5">
-      <!-- OTURUM SEÇİCİ -->
+      <!-- OTURUM SEÇİCİ & MOD FİLTRESİ -->
       <section class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-3">
         <div class="flex flex-wrap items-center justify-between gap-2">
-          <h3 class="font-black text-slate-900 text-sm sm:text-base">🗂️ Yapılan Canlı Yarışma Oturumları (${liveRoomReports.length})</h3>
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button type="button" data-rep-mode="all" class="px-3 py-1.5 rounded-xl text-xs font-black transition ${reportModeFilter === "all" ? "bg-slate-900 text-white" : "bg-slate-100 text-slate-700 hover:bg-slate-200"}">Tümü (${liveRoomReports.length})</button>
+            <button type="button" data-rep-mode="live" class="px-3 py-1.5 rounded-xl text-xs font-black transition ${reportModeFilter === "live" ? "bg-indigo-700 text-white" : "bg-indigo-50 text-indigo-800 hover:bg-indigo-100"}">🚀 Canlı Oturumlar (${liveCount})</button>
+            <button type="button" data-rep-mode="solo" class="px-3 py-1.5 rounded-xl text-xs font-black transition ${reportModeFilter === "solo" ? "bg-emerald-700 text-white" : "bg-emerald-50 text-emerald-800 hover:bg-emerald-100"}">🎮 Bireysel Oynayanlar (${soloCount})</button>
+          </div>
           <button id="btn-rep-refresh" type="button" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-xs">↻ Yenile</button>
         </div>
+
+        ${visibleRooms.length === 0 ? `
+          <div class="p-6 rounded-2xl bg-slate-50 border border-slate-200 text-center text-xs font-bold text-slate-500">Bu filtrede henüz kayıt bulunmuyor.</div>
+        ` : `
         <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-60 overflow-y-auto pr-1">
-          ${liveRoomReports.map((r) => {
-            const isSel = r.roomCode === selectedRoom.roomCode;
+          ${visibleRooms.map((r) => {
+            const isSel = selectedRoom && r.roomCode === selectedRoom.roomCode;
             const pCount = (r.players || []).length;
-            const statusText = r.active ? "🟢 Açık" : (r.phase === "podium" ? "🏆 Bitti" : "✓ Kapalı");
+            const badgeCls = r.isSolo
+              ? (isSel ? "bg-emerald-600 text-white" : "bg-emerald-100 text-emerald-900")
+              : (isSel ? "bg-indigo-600 text-white" : "bg-white text-slate-700 border border-slate-200");
+            const badgeTxt = r.isSolo ? "🎮 Bireysel" : `#${r.roomCode}`;
+            const statusText = r.isSolo
+              ? `${pCount} katılımcı`
+              : (r.active ? "🟢 Açık" : (r.phase === "podium" ? "🏆 Bitti" : "✓ Kapalı"));
+            const borderCls = isSel
+              ? (r.isSolo ? "border-emerald-600 bg-emerald-50/70 shadow-xs" : "border-indigo-600 bg-indigo-50/70 shadow-xs")
+              : "border-slate-200 bg-slate-50/60 hover:bg-slate-100";
             return `
-              <button type="button" data-select-room="${escapeHtml(r.roomCode)}" class="text-left p-3.5 rounded-2xl border-2 transition ${isSel ? "border-indigo-600 bg-indigo-50/70 shadow-xs" : "border-slate-200 bg-slate-50/60 hover:bg-slate-100"}">
+              <button type="button" data-select-room="${escapeHtml(r.roomCode)}" class="text-left p-3.5 rounded-2xl border-2 transition ${borderCls}">
                 <div class="flex items-center justify-between gap-1 text-[11px] font-black">
-                  <span class="px-2 py-0.5 rounded-lg ${isSel ? "bg-indigo-600 text-white" : "bg-white text-slate-700 border border-slate-200"}">#${escapeHtml(r.roomCode)}</span>
-                  <span class="text-slate-500">${statusText}</span>
+                  <span class="px-2 py-0.5 rounded-lg ${badgeCls}">${escapeHtml(badgeTxt)}</span>
+                  <span class="text-slate-500">${escapeHtml(statusText)}</span>
                 </div>
-                <div class="font-black text-sm text-slate-900 mt-1.5 truncate">${escapeHtml(r.title || "Canlı Yarışma")}</div>
+                <div class="font-black text-sm text-slate-900 mt-1.5 truncate">${escapeHtml(r.title || "Yarışma")}</div>
                 <div class="flex items-center justify-between text-[11px] font-bold text-slate-500 mt-1">
                   <span>👥 ${pCount} Öğrenci • 📋 ${(r.questions || []).length || r.totalQuestions || 0} Soru</span>
-                  <span>${escapeHtml(formatDateTr(r.createdAt).split(" ").slice(0, 3).join(" "))}</span>
+                  <span>${escapeHtml(formatDateTr(r.sortMs || r.createdAt).split(" ").slice(0, 3).join(" "))}</span>
                 </div>
               </button>`;
           }).join("")}
-        </div>
+        </div>`}
       </section>
 
+      ${selectedRoom && stats ? `
       <!-- SEÇİLİ OTURUM BAŞLIK & AKSİYONLAR -->
-      <section class="bg-white rounded-3xl p-5 sm:p-6 border-2 border-indigo-200 shadow-sm space-y-5">
+      <section class="bg-white rounded-3xl p-5 sm:p-6 border-2 ${isSoloSelected ? "border-emerald-200" : "border-indigo-200"} shadow-sm space-y-5">
         <div class="flex flex-wrap items-start justify-between gap-3">
           <div>
             <div class="flex flex-wrap items-center gap-2">
-              <span class="px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800 text-xs font-black">Oda #${escapeHtml(selectedRoom.roomCode)}</span>
-              <span class="text-xs font-bold text-slate-500">📅 ${escapeHtml(formatDateTr(selectedRoom.createdAt))}</span>
+              <span class="px-2.5 py-1 rounded-full ${isSoloSelected ? "bg-emerald-100 text-emerald-900" : "bg-indigo-100 text-indigo-800"} text-xs font-black">
+                ${isSoloSelected ? "🎮 BİREYSEL TEKRAR SONUÇLARI" : `🚀 CANLI ODA #${escapeHtml(selectedRoom.roomCode)}`}
+              </span>
+              <span class="text-xs font-bold text-slate-500">📅 ${isSoloSelected ? "Son Aktivite: " : ""}${escapeHtml(formatDateTr(selectedRoom.sortMs || selectedRoom.createdAt))}</span>
             </div>
-            <h3 class="text-xl sm:text-2xl font-black text-slate-900 mt-1">${escapeHtml(selectedRoom.title || "Canlı Yarışma")}</h3>
+            <h3 class="text-xl sm:text-2xl font-black text-slate-900 mt-1">${escapeHtml(selectedRoom.title || "Yarışma")}</h3>
           </div>
           <div class="flex flex-wrap items-center gap-2">
             ${stats.classes.length > 1 ? `
@@ -679,7 +826,7 @@ function renderReportsTab(container, root) {
             <button id="btn-rep-copy" type="button" class="px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 font-black text-xs">📋 Özeti Kopyala</button>
             <button id="btn-rep-csv" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow">📥 Excel (CSV)</button>
             <button id="btn-rep-print" type="button" class="px-3.5 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-black text-xs shadow">🖨️ Yazdır / PDF</button>
-            <button id="btn-rep-delete" type="button" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-black text-xs border border-rose-200">🗑 Sil</button>
+            <button id="btn-rep-delete" type="button" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-black text-xs border border-rose-200">${isSoloSelected ? "🗑 Temizle" : "🗑 Sil"}</button>
           </div>
         </div>
 
@@ -687,7 +834,7 @@ function renderReportsTab(container, root) {
         <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
           <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
             <div class="text-2xl font-black text-slate-900">${stats.playerStats.length}</div>
-            <div class="text-[11px] font-extrabold text-slate-500">Katılan Öğrenci</div>
+            <div class="text-[11px] font-extrabold text-slate-500">${isSoloSelected ? "Çözen Öğrenci" : "Katılan Öğrenci"}</div>
           </div>
           <div class="p-3.5 rounded-2xl bg-teal-50 border border-teal-200">
             <div class="text-2xl font-black text-teal-800">%${stats.avgPct}</div>
@@ -724,7 +871,7 @@ function renderReportsTab(container, root) {
                 </div>
               </div>`;
           }).join("")}
-        </div>` : `<div class="p-6 rounded-2xl bg-slate-50 border border-slate-200 text-center text-sm font-bold text-slate-500">Bu oturuma henüz katılan öğrenci kaydı yok.</div>`}
+        </div>` : `<div class="p-6 rounded-2xl bg-slate-50 border border-slate-200 text-center text-sm font-bold text-slate-500">${isSoloSelected ? "Bu yarışmayı henüz bireysel çözen öğrenci yok. Öğrenciler çözdükçe sonuçları anında buraya düşecektir." : "Bu oturuma henüz katılan öğrenci kaydı yok."}</div>`}
 
         <!-- ÖĞRENCİ SIRALAMA TABLOSU -->
         ${stats.playerStats.length ? `
@@ -744,6 +891,7 @@ function renderReportsTab(container, root) {
                   <th class="p-2.5 text-center">Yanlış</th>
                   <th class="p-2.5 text-center">Boş</th>
                   <th class="p-2.5 text-center">Başarı</th>
+                  ${isSoloSelected ? `<th class="p-2.5 text-center">Durum / Deneme</th>` : ""}
                   <th class="p-2.5 text-right">Puan</th>
                   <th class="p-2.5 text-center">Detay</th>
                 </tr>
@@ -752,6 +900,14 @@ function renderReportsTab(container, root) {
                 ${stats.playerStats.map((p, idx) => {
                   const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`;
                   const pctCls = p.pct >= 80 ? "bg-emerald-100 text-emerald-800" : p.pct >= 50 ? "bg-amber-100 text-amber-900" : "bg-rose-100 text-rose-800";
+                  const statusCell = isSoloSelected
+                    ? `<td class="p-2.5 text-center whitespace-nowrap">
+                        ${p.completed
+                          ? `<span class="px-2 py-0.5 rounded-lg bg-emerald-50 text-emerald-800 text-[11px] font-black">✓ ${Math.max(1, p.attemptCount)} kez</span>`
+                          : `<span class="px-2 py-0.5 rounded-lg bg-amber-50 text-amber-900 text-[11px] font-black">⏳ Yarım</span>`}
+                        ${p.lastPlayedAt ? `<div class="text-[10px] text-slate-400 font-bold mt-0.5">${escapeHtml(formatDateTr(p.lastPlayedAt))}</div>` : ""}
+                      </td>`
+                    : "";
                   return `
                     <tr class="hover:bg-slate-50 transition">
                       <td class="p-2.5 text-center font-black">${medal}</td>
@@ -761,7 +917,11 @@ function renderReportsTab(container, root) {
                       <td class="p-2.5 text-center text-rose-700 font-black">${p.wrong}</td>
                       <td class="p-2.5 text-center text-amber-700 font-black">${p.blank}</td>
                       <td class="p-2.5 text-center"><span class="px-2 py-0.5 rounded-lg text-xs font-black ${pctCls}">%${p.pct}</span></td>
-                      <td class="p-2.5 text-right font-black text-teal-800">${p.score}</td>
+                      ${statusCell}
+                      <td class="p-2.5 text-right font-black text-teal-800">
+                        ${p.score}
+                        ${isSoloSelected && p.bestScore > p.score ? `<div class="text-[10px] text-amber-700 font-bold">En iyi: ${p.bestScore}</div>` : ""}
+                      </td>
                       <td class="p-2.5 text-center">
                         <button type="button" data-rep-player="${escapeHtml(p.uid)}" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-black text-xs">İncele</button>
                       </td>
@@ -773,7 +933,7 @@ function renderReportsTab(container, root) {
         </div>` : ""}
 
         <!-- SORU BAZLI ANALİZ -->
-        ${stats.questionStats.length ? `
+        ${stats.questionStats.length && stats.playerStats.length ? `
         <div class="space-y-2.5 pt-2">
           <div class="flex items-center justify-between">
             <h4 class="font-black text-slate-900 text-base">🔎 Soru Bazlı Başarı Analizi</h4>
@@ -803,11 +963,21 @@ function renderReportsTab(container, root) {
             }).join("")}
           </div>
         </div>` : ""}
-      </section>
+      </section>` : ""}
     </div>
   `;
 
   // Event listeners
+  container.querySelectorAll("[data-rep-mode]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      reportModeFilter = btn.dataset.repMode;
+      reportClassFilter = "ALL";
+      const nextList = liveRoomReports.filter((r) => reportModeFilter === "all" ? true : (reportModeFilter === "solo" ? r.isSolo : !r.isSolo));
+      selectedReportRoomCode = nextList[0]?.roomCode || null;
+      renderReportsTab(container, root);
+    });
+  });
+
   container.querySelector("#btn-rep-refresh")?.addEventListener("click", async () => {
     setLoading(true, "Raporlar yenileniyor...");
     try { await fetchLiveRoomReports(); } finally { setLoading(false); }
@@ -829,19 +999,21 @@ function renderReportsTab(container, root) {
 
   container.querySelectorAll("[data-rep-player]").forEach((btn) => {
     btn.addEventListener("click", () => {
-      const p = stats.playerStats.find((x) => x.uid === btn.dataset.repPlayer);
-      if (!p) return;
+      const p = stats?.playerStats.find((x) => x.uid === btn.dataset.repPlayer);
+      if (!p || !selectedRoom) return;
       openPlayerReportModal(selectedRoom, p);
     });
   });
 
   container.querySelector("#btn-rep-copy")?.addEventListener("click", () => {
+    if (!selectedRoom || !stats) return;
+    const modeLabel = isSoloSelected ? "Bireysel Tekrar" : "Canlı Yarışma";
     const lines = [
-      `🏆 ${selectedRoom.title || "Canlı Yarışma"} — Sonuç Özeti`,
-      `📅 ${formatDateTr(selectedRoom.createdAt)} | 👥 ${stats.playerStats.length} Öğrenci | 📊 Ortalama Başarı: %${stats.avgPct}`,
+      `🏆 ${selectedRoom.title || "Yarışma"} — ${modeLabel} Özeti`,
+      `📅 ${formatDateTr(selectedRoom.sortMs || selectedRoom.createdAt)} | 👥 ${stats.playerStats.length} Öğrenci | 📊 Ortalama Başarı: %${stats.avgPct}`,
       ""
     ];
-    stats.playerStats.slice(0, 10).forEach((p, idx) => {
+    stats.playerStats.slice(0, 15).forEach((p, idx) => {
       const m = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `${idx + 1}.`;
       lines.push(`${m} ${p.name} (${p.classId || "-"}) — ${p.score} Puan (${p.correct}D / ${p.wrong}Y / ${p.blank}B • %${p.pct})`);
     });
@@ -849,26 +1021,38 @@ function renderReportsTab(container, root) {
   });
 
   container.querySelector("#btn-rep-csv")?.addEventListener("click", () => {
-    const headers = ["Sıra", "Ad Soyad", "Sınıf", "Puan", "Doğru", "Yanlış", "Boş", "Başarı (%)"];
-    const rows = stats.playerStats.map((p, i) => [i + 1, p.name, p.classId || "-", p.score, p.correct, p.wrong, p.blank, p.pct]);
-    downloadCsv(`canli-yarisma-${selectedRoom.roomCode}.csv`, headers, rows);
+    if (!selectedRoom || !stats) return;
+    const headers = isSoloSelected
+      ? ["Sıra", "Ad Soyad", "Sınıf", "Son Puan", "En Yüksek Puan", "Deneme Sayısı", "Durum", "Doğru", "Yanlış", "Boş", "Başarı (%)", "Son Oynama"]
+      : ["Sıra", "Ad Soyad", "Sınıf", "Puan", "Doğru", "Yanlış", "Boş", "Başarı (%)"];
+    const rows = stats.playerStats.map((p, i) => isSoloSelected
+      ? [i + 1, p.name, p.classId || "-", p.score, p.bestScore, Math.max(1, p.attemptCount), p.completed ? "Tamamladı" : "Yarım", p.correct, p.wrong, p.blank, p.pct, p.lastPlayedAt ? formatDateTr(p.lastPlayedAt) : "-"]
+      : [i + 1, p.name, p.classId || "-", p.score, p.correct, p.wrong, p.blank, p.pct]);
+    downloadCsv(`${isSoloSelected ? "bireysel" : "canli"}-yarisma-${selectedRoom.roomCode}.csv`, headers, rows);
     showToast("CSV (Excel) raporu indirildi.");
   });
 
   container.querySelector("#btn-rep-print")?.addEventListener("click", () => {
+    if (!selectedRoom || !stats) return;
     printLiveQuizReport(selectedRoom, stats);
   });
 
   container.querySelector("#btn-rep-delete")?.addEventListener("click", async () => {
-    if (!confirm(`#${selectedRoom.roomCode} kodlu oturumun rapor kaydını kalıcı olarak silmek istiyor musunuz?`)) return;
-    setLoading(true, "Oturum kaydı siliniyor...");
+    if (!selectedRoom) return;
+    const msg = isSoloSelected
+      ? "Bu yarışmanın bireysel oynama kayıtlarını temizlemek istiyor musunuz? (Yarışma soruları silinmez)"
+      : `#${selectedRoom.roomCode} kodlu canlı oturumun rapor kaydını kalıcı olarak silmek istiyor musunuz?`;
+    if (!confirm(msg)) return;
+    setLoading(true, isSoloSelected ? "Bireysel kayıtlar temizleniyor..." : "Oturum kaydı siliniyor...");
     try {
       const pSnap = await getDocs(collection(db, "liveRooms", selectedRoom.roomCode, "players"));
       await Promise.all(pSnap.docs.map((d) => deleteDoc(d.ref)));
-      await deleteDoc(doc(db, "liveRooms", selectedRoom.roomCode));
-      selectedReportRoomCode = null;
+      if (!isSoloSelected) {
+        await deleteDoc(doc(db, "liveRooms", selectedRoom.roomCode));
+        selectedReportRoomCode = null;
+      }
       await fetchLiveRoomReports();
-      showToast("Oturum raporu silindi.");
+      showToast(isSoloSelected ? "Bireysel sonuç kayıtları temizlendi." : "Oturum raporu silindi.");
       renderCurrentView(root);
     } catch (err) {
       showToast("Silme hatası: " + err.message, "err");
@@ -881,21 +1065,40 @@ function renderReportsTab(container, root) {
 function openPlayerReportModal(room, player) {
   const qs = Array.isArray(room.questions) ? room.questions : [];
   const ansMap = player.answers || {};
+  const hist = Array.isArray(player.history) ? player.history : [];
   const html = `
     <div class="space-y-4">
       <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-sm">
         <div>
           <div class="font-black text-slate-900 text-base">${escapeHtml(player.avatar || "🌟")} ${escapeHtml(player.name)}</div>
-          <div class="text-xs font-bold text-slate-500">${escapeHtml(player.classId || "-")} • ${escapeHtml(room.title || "")}</div>
+          <div class="text-xs font-bold text-slate-500">
+            ${escapeHtml(player.classId || "-")} • ${escapeHtml(room.title || "")}
+            ${room.isSolo ? ` • 🎮 Bireysel (${Math.max(1, player.attemptCount || 0)} deneme)` : ""}
+          </div>
         </div>
-        <div class="flex gap-2 text-xs font-black">
+        <div class="flex flex-wrap gap-2 text-xs font-black">
           <span class="px-2.5 py-1 rounded-xl bg-teal-100 text-teal-900">${player.score} Puan</span>
+          ${room.isSolo && player.bestScore > player.score ? `<span class="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-900">En iyi: ${player.bestScore}</span>` : ""}
           <span class="px-2.5 py-1 rounded-xl bg-emerald-100 text-emerald-800">${player.correct}D</span>
           <span class="px-2.5 py-1 rounded-xl bg-rose-100 text-rose-800">${player.wrong}Y</span>
           <span class="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-900">${player.blank}B</span>
         </div>
       </div>
+
+      ${hist.length > 1 ? `
+      <div class="p-3.5 rounded-2xl bg-indigo-50/70 border border-indigo-200 space-y-2">
+        <div class="text-xs font-black text-indigo-900">📜 Bireysel Deneme Geçmişi (${hist.length} deneme)</div>
+        <div class="space-y-1.5 text-xs">
+          ${hist.map((h) => `
+            <div class="px-3 py-2 rounded-xl bg-white border border-indigo-100 flex flex-wrap items-center justify-between gap-2 font-bold">
+              <span>Deneme #${h.attemptNumber || "-"} • ${escapeHtml(formatDateTr(h.finishedAt))}</span>
+              <span class="text-teal-800 font-black">${h.score} Puan (${h.correct}D / ${h.wrong}Y / ${h.blank}B • %${h.pct})</span>
+            </div>`).join("")}
+        </div>
+      </div>` : ""}
+
       <div class="space-y-2.5">
+        <div class="text-xs font-black text-slate-600 uppercase">${room.isSolo ? "Son Denemenin Soru Bazlı Cevapları" : "Soru Bazlı Cevaplar"}</div>
         ${qs.map((q, idx) => {
           const a = ansMap[String(idx)];
           const isBlank = !a || !a.option;
@@ -918,20 +1121,21 @@ function openPlayerReportModal(room, player) {
         }).join("")}
       </div>
     </div>`;
-  openModal(`📊 ${player.name} – Canlı Yarışma Detayı`, html);
+  openModal(`📊 ${player.name} – ${room.isSolo ? "Bireysel Yarışma" : "Canlı Yarışma"} Detayı`, html);
 }
 
 function printLiveQuizReport(room, stats) {
+  const isSolo = Boolean(room.isSolo);
   const html = `
     <div style="font-family:'Nunito',sans-serif; color:#0f172a;">
       <div style="border-bottom:3px solid #0f766e; padding-bottom:10px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:flex-end;">
         <div>
           <div style="font-size:11px; font-weight:800; color:#0f766e; letter-spacing:1px;">${escapeHtml(PLATFORM_TITLE)}</div>
-          <h1 style="margin:4px 0 0; font-size:20px; font-weight:900;">CANLI YARIŞMA SONUÇ RAPORU</h1>
-          <div style="font-size:13px; font-weight:700; color:#334155; margin-top:2px;">${escapeHtml(room.title || "")} (Oda #${escapeHtml(room.roomCode)})</div>
+          <h1 style="margin:4px 0 0; font-size:20px; font-weight:900;">${isSolo ? "BİREYSEL YARIŞMA SONUÇ RAPORU" : "CANLI YARIŞMA SONUÇ RAPORU"}</h1>
+          <div style="font-size:13px; font-weight:700; color:#334155; margin-top:2px;">${escapeHtml(room.title || "")} ${isSolo ? "(Bireysel Tekrar)" : `(Oda #${escapeHtml(room.roomCode)})`}</div>
         </div>
         <div style="text-align:right; font-size:11px; font-weight:700; color:#475569;">
-          <div>Tarih: ${escapeHtml(formatDateTr(room.createdAt))}</div>
+          <div>Tarih: ${escapeHtml(formatDateTr(room.sortMs || room.createdAt))}</div>
           <div>Sınıf Filtresi: ${escapeHtml(reportClassFilter === "ALL" ? "Tümü" : reportClassFilter)}</div>
         </div>
       </div>
@@ -954,6 +1158,7 @@ function printLiveQuizReport(room, stats) {
             <th style="padding:6px; border:1px solid #0f766e;">Yanlış</th>
             <th style="padding:6px; border:1px solid #0f766e;">Boş</th>
             <th style="padding:6px; border:1px solid #0f766e;">Başarı</th>
+            ${isSolo ? `<th style="padding:6px; border:1px solid #0f766e;">Deneme</th>` : ""}
             <th style="padding:6px; border:1px solid #0f766e; text-align:right;">Puan</th>
           </tr>
         </thead>
@@ -967,6 +1172,7 @@ function printLiveQuizReport(room, stats) {
               <td style="padding:5px 6px; border:1px solid #cbd5e1; text-align:center; color:#be123c; font-weight:800;">${p.wrong}</td>
               <td style="padding:5px 6px; border:1px solid #cbd5e1; text-align:center; color:#b45309; font-weight:800;">${p.blank}</td>
               <td style="padding:5px 6px; border:1px solid #cbd5e1; text-align:center; font-weight:800;">%${p.pct}</td>
+              ${isSolo ? `<td style="padding:5px 6px; border:1px solid #cbd5e1; text-align:center;">${p.completed ? `${Math.max(1, p.attemptCount)} kez` : "Yarım"}</td>` : ""}
               <td style="padding:5px 6px; border:1px solid #cbd5e1; text-align:right; font-weight:900; color:#0f766e;">${p.score}</td>
             </tr>`).join("")}
         </tbody>
@@ -1179,7 +1385,7 @@ function renderCreateTab(container, root) {
     const qId = editingQuizId || `lq_${Date.now()}`;
     setLoading(true, "Yarışma kaydediliyor...");
     try {
-      await setDoc(doc(db, "liveQuizzes", qId), {
+      const quizDoc = {
         title,
         timePerQuestion,
         liveOnly,
@@ -1187,11 +1393,16 @@ function renderCreateTab(container, root) {
         questions: draftQuestions,
         createdAt: editing?.createdAt || serverTimestamp(),
         updatedAt: serverTimestamp()
-      });
+      };
+      await setDoc(doc(db, "liveQuizzes", qId), quizDoc);
+      if (!liveOnly) {
+        await ensureSoloBucketForQuiz({ id: qId, ...quizDoc });
+      }
       editingQuizId = null;
       draftQuestions = [];
       activeTab = "list";
       await fetchLiveQuizzes();
+      await fetchLiveRoomReports();
       showToast("Canlı yarışma kaydedildi!");
       renderCurrentView(root);
     } catch (err) {
@@ -1522,6 +1733,7 @@ function renderHostControlView(root) {
     stopHostListeners();
     hostRoomCode = null; hostRoomData = null; hostPlayers = [];
     selectedReportRoomCode = finishedCode;
+    reportModeFilter = "live";
     reportClassFilter = "ALL";
     await fetchLiveRoomReports();
     activeTab = "reports";
@@ -1533,6 +1745,7 @@ function renderHostControlView(root) {
     stopHostListeners();
     hostRoomCode = null; hostRoomData = null; hostPlayers = [];
     selectedReportRoomCode = finishedCode;
+    reportModeFilter = "live";
     reportClassFilter = "ALL";
     await fetchLiveRoomReports();
     activeTab = "reports";

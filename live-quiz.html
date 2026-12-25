@@ -148,6 +148,7 @@
         <h2 class="text-3xl font-black text-amber-300">YARIŞMA TAMAMLANDI!</h2>
         <div id="podium-top3" class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end pt-2"></div>
         <div id="podium-my-summary" class="p-4 rounded-2xl bg-white/10 font-black text-sm text-teal-200"></div>
+        <div id="podium-save-badge" class="hidden inline-block px-4 py-1.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-emerald-200 text-xs font-extrabold"></div>
         <div class="flex justify-center gap-3">
           <button id="btn-podium-home" type="button" class="px-6 py-3 rounded-2xl bg-amber-400 text-slate-950 font-black text-sm shadow">Yeni Yarışma / Ana Ekran</button>
           <a href="index.html" class="px-6 py-3 rounded-2xl bg-white/15 text-white font-black text-sm">Panele Dön</a>
@@ -554,11 +555,18 @@
     let lastRenderedPhase = "";
     let lastRenderedQIdx = -99;
 
+    // Solo remote persistence state
+    let soloQuiz = null;
+    let soloIdx = 0;
+    let soloStartedAt = 0;
+    let soloPrevRemote = null;
+
     function resetGameVars() {
       myScore = 0; myStreak = 0; myCorrectCount = 0; myAnswers = {};
       jokers = { fifty: true, double: true, shield: true };
       activeDouble = false; activeShield = false; eliminatedOpts = [];
       lastRenderedPhase = ""; lastRenderedQIdx = -99;
+      soloPrevRemote = null;
       if (timerInt) { clearInterval(timerInt); timerInt = null; }
       if (unsubRoom) { try { unsubRoom(); } catch {} unsubRoom = null; }
       if (unsubPlayers) { try { unsubPlayers(); } catch {} unsubPlayers = null; }
@@ -894,6 +902,88 @@
       else saveSoloDraft();
     });
 
+    // ========================================================================
+    // SOLO FIRESTORE RECORDING (liveRooms/solo_{quizId}/players/{uid})
+    // ========================================================================
+    async function saveSoloResultToFirestore(isFinished) {
+      if (!student || !soloQuiz?.id) return false;
+      const bucketId = `solo_${soloQuiz.id}`;
+      const playerRef = doc(db, "liveRooms", bucketId, "players", student.uid);
+      const totalQ = (soloQuiz.questions || []).length;
+
+      let correct = 0, wrong = 0, blank = 0;
+      for (let i = 0; i < totalQ; i++) {
+        const a = myAnswers[String(i)];
+        if (!a || !a.option) blank++;
+        else if (a.isCorrect) correct++;
+        else wrong++;
+      }
+      const pct = totalQ > 0 ? Math.round((correct / totalQ) * 100) : 0;
+
+      // Eğer daha önce tamamlanmış bir denemesi varsa, yarım kalan tekrar sırasında eski tamamlanmış puanı ezme
+      if (!isFinished && soloPrevRemote?.completed) {
+        return true;
+      }
+
+      try {
+        let prev = soloPrevRemote;
+        if (!prev) {
+          try {
+            const snap = await getDoc(playerRef);
+            prev = snap.exists() ? snap.data() : null;
+            soloPrevRemote = prev;
+          } catch {}
+        }
+
+        const prevAttempts = Number(prev?.attemptCount || (prev?.completed ? 1 : 0));
+        const prevBest = Number(prev?.bestScore || prev?.score || 0);
+        const prevHistory = Array.isArray(prev?.history) ? [...prev.history] : [];
+
+        const payload = {
+          name: student.fullName,
+          classId: student.classId,
+          avatar: selectedAvatar,
+          mode: "solo",
+          quizId: soloQuiz.id,
+          quizTitle: soloQuiz.title || "",
+          score: myScore,
+          streak: myStreak,
+          correctCount: correct,
+          wrongCount: wrong,
+          blankCount: blank,
+          pct,
+          answers: myAnswers,
+          completed: Boolean(isFinished),
+          bestScore: isFinished ? Math.max(prevBest, myScore) : Math.max(prevBest, myScore),
+          attemptCount: isFinished ? prevAttempts + 1 : prevAttempts,
+          lastPlayedAt: Date.now(),
+          joinedAt: prev?.joinedAt || Date.now()
+        };
+
+        if (isFinished) {
+          prevHistory.unshift({
+            attemptNumber: prevAttempts + 1,
+            score: myScore,
+            correct,
+            wrong,
+            blank,
+            pct,
+            finishedAt: Date.now()
+          });
+          payload.history = prevHistory.slice(0, 10);
+        } else if (prevHistory.length) {
+          payload.history = prevHistory;
+        }
+
+        await setDoc(playerRef, payload, { merge: true });
+        soloPrevRemote = payload;
+        return true;
+      } catch (err) {
+        console.error("Solo sonuç kayıt hatası:", err);
+        return false;
+      }
+    }
+
     async function submitAnswer(q, qIdx, total, opt) {
       const isCorrect = opt === q.correctOption;
       const isFinal = qIdx >= Math.max(0, total - 3);
@@ -946,6 +1036,7 @@
       } else {
         if (timerInt) { clearInterval(timerInt); timerInt = null; }
         saveSoloDraft();
+        saveSoloResultToFirestore(false);
         renderQuestionUI(q, qIdx, total, soloQuiz.timePerQuestion || 20, soloStartedAt, true);
       }
     }
@@ -971,7 +1062,7 @@
       }).join("");
     }
 
-    function renderPodiumView() {
+    function renderPodiumView(saveStatusText = "") {
       const top = mode === "live" ? allPlayers.slice(0, 3) : [{ name: student.fullName, avatar: selectedAvatar, score: myScore }];
       const medals = ["🥇 1. ŞAMPİYON", "🥈 2. İKİNCİ", "🥉 3. ÜÇÜNCÜ"];
       $("podium-top3").innerHTML = top.map((p, i) => `
@@ -982,20 +1073,38 @@
           <div class="text-xl font-black text-teal-300">${p.score || 0} Puan</div>
         </div>`).join("");
       const myIdx = mode === "live" ? allPlayers.findIndex((p) => p.uid === student.uid) + 1 : 1;
-      $("podium-my-summary").textContent = `Tebrikler ${student.fullName}! Sıralaman: #${myIdx} • Doğru: ${myCorrectCount} • Toplam Puan: ${myScore}`;
+      $("podium-my-summary").textContent = mode === "live"
+        ? `Tebrikler ${student.fullName}! Sıralaman: #${myIdx} • Doğru: ${myCorrectCount} • Toplam Puan: ${myScore}`
+        : `Tebrikler ${student.fullName}! Bireysel Tekrar Tamamlandı • Doğru: ${myCorrectCount}/${(soloQuiz?.questions || []).length} • Toplam Puan: ${myScore}`;
+      const badge = $("podium-save-badge");
+      if (badge) {
+        if (saveStatusText) {
+          badge.textContent = saveStatusText;
+          badge.classList.remove("hidden");
+        } else {
+          badge.classList.add("hidden");
+        }
+      }
     }
 
-    // SOLO MODE (WITH DRAFT RESUME)
-    let soloQuiz = null;
-    let soloIdx = 0;
-    let soloStartedAt = 0;
-
-    function startSoloQuiz(quiz) {
+    // SOLO MODE (WITH DRAFT RESUME + FIRESTORE RESULT SAVING)
+    async function startSoloQuiz(quiz) {
       if (!quiz || !quiz.questions?.length) return;
       unlockAudio();
       resetGameVars();
       mode = "solo";
       soloQuiz = quiz;
+
+      // Önceki tamamlanmış bireysel deneme bilgisini oku (varsa geçmişi ve en yüksek puanı koru)
+      if (student) {
+        try {
+          const prevSnap = await getDoc(doc(db, "liveRooms", `solo_${quiz.id}`, "players", student.uid));
+          soloPrevRemote = prevSnap.exists() ? prevSnap.data() : null;
+        } catch {
+          soloPrevRemote = null;
+        }
+      }
+
       const draft = loadSoloDraft(quiz.id);
       if (draft && (draft.soloIdx || 0) < quiz.questions.length) {
         myScore = Number(draft.myScore || 0);
@@ -1012,13 +1121,15 @@
       runSoloQuestion();
     }
 
-    function runSoloQuestion() {
+    async function runSoloQuestion() {
       if (soloIdx >= soloQuiz.questions.length) {
         clearSoloDraft(soloQuiz.id);
         stopBgMusic(true);
         playSfx("podium");
-        renderPodiumView();
+        renderPodiumView("⏳ Sonucun öğretmenine kaydediliyor...");
         showView("v-podium");
+        const ok = await saveSoloResultToFirestore(true);
+        renderPodiumView(ok ? "✓ Sonucun öğretmen paneline kaydedildi!" : "⚠ Sonuç kaydedilemedi, internetini kontrol et.");
         return;
       }
       activeDouble = false; activeShield = false; eliminatedOpts = [];
