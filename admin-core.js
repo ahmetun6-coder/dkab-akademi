@@ -10,7 +10,7 @@ import { renderAnalyticsSection } from "./mod-analytics.js";
 import { renderClassroomModule } from "./mod-classroom.js";
 import { renderReportsModule } from "./mod-reports.js";
 import { renderWeeklyBriefModule } from "./mod-weekly-brief.js";
-import { renderLiveQuizModule } from "./mod-live-quiz.js?v=20261220c";
+import { renderLiveQuizModule } from "./mod-live-quiz.js?v=20261225d";
 import { renderStudyPacksModule } from "./mod-study-packs.js";
 
 export const FIREBASE_CONFIG = window.DKAB_FIREBASE_CONFIG || { apiKey: "BURAYA_API_KEY", projectId: "BURAYA_PROJECT_ID" };
