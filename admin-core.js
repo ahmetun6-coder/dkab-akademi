@@ -12,6 +12,7 @@ import { renderReportsModule } from "./mod-reports.js";
 import { renderWeeklyBriefModule } from "./mod-weekly-brief.js";
 import { renderLiveQuizModule } from "./mod-live-quiz.js?v=20261225d";
 import { renderStudyPacksModule } from "./mod-study-packs.js";
+import { renderDuelsModule } from "./mod-duels.js?v=20261225a";
 
 export const FIREBASE_CONFIG = window.DKAB_FIREBASE_CONFIG || { apiKey: "BURAYA_API_KEY", projectId: "BURAYA_PROJECT_ID" };
 export const CLASSES = Array.isArray(window.DKAB_CLASSES) && window.DKAB_CLASSES.length ? window.DKAB_CLASSES : ["5/A", "5/B", "5/C", "5/D"];
@@ -816,17 +817,64 @@ const SECTION_TITLES = {
   overview: "1. Genel Bakış", classes: "2. Sınıflarım", students: "3. Öğrenciler & Giriş Kodları",
   tests: "4. Test Yönetimi", results: "5. Sınav Sonuçları", outcomes: "6. Öğrenme Alanı Analizi",
   process: "7. Süreç Bileşeni Analizi", bloom: "8. Bilişsel Beceri (Bloom)", compare: "9. Sınıflar Arası Karşılaştırma",
-  classroom: "10. Sınıf İçi Takip", reports: "11. Raporlar (CSV & PDF)", weekly: "12. Haftalık Konu & Öğrenci", livequiz: "13. Canlı Yarışma Odası", studypacks: "14. Destek & Zenginleştirme"
+  classroom: "10. Sınıf İçi Takip", reports: "11. Raporlar (CSV & PDF)", weekly: "12. Haftalık Konu & Öğrenci", livequiz: "13. Canlı Yarışma Odası", studypacks: "14. Destek & Zenginleştirme", duels: "15. Bilgi Kalesi (Meydan Okuma)"
 };
 
-export function navigateTo(section) {
+let admNavHistory = ["overview"];
+let admNavIndex = 0;
+
+function updateAdmNavButtons() {
+  document.querySelectorAll("[data-adm-back]").forEach((b) => { b.disabled = admNavIndex <= 0; });
+  document.querySelectorAll("[data-adm-fwd]").forEach((b) => { b.disabled = admNavIndex >= admNavHistory.length - 1; });
+}
+
+export function navigateTo(section, skipHistory = false) {
   adminState.activeSection = section;
   document.querySelectorAll(".nav-btn").forEach((b) => b.classList.toggle("active", b.dataset.section === section));
   $("mobile-active-title").textContent = SECTION_TITLES[section] || section;
   closeMobileSidebar();
+  if (!skipHistory) {
+    if (admNavHistory[admNavIndex] !== section) {
+      admNavHistory = admNavHistory.slice(0, admNavIndex + 1);
+      admNavHistory.push(section);
+      admNavIndex = admNavHistory.length - 1;
+      try { history.pushState({ admNav: true, section }, ""); } catch {}
+    }
+  }
+  updateAdmNavButtons();
   renderActiveSection();
   window.scrollTo({ top: 0, behavior: "smooth" });
 }
+
+function goAdmBack() {
+  const modal = $("admin-modal");
+  if (modal && !modal.classList.contains("hidden")) {
+    closeModal();
+    return;
+  }
+  if (admNavIndex > 0) {
+    admNavIndex--;
+    navigateTo(admNavHistory[admNavIndex], true);
+  } else {
+    // İlk ekrandayken telefon geri tuşuna yanlışlıkla basılınca panelden atma
+    try { history.pushState({ admNav: true, section: admNavHistory[0] }, ""); } catch {}
+  }
+}
+
+function goAdmForward() {
+  if (admNavIndex < admNavHistory.length - 1) {
+    admNavIndex++;
+    navigateTo(admNavHistory[admNavIndex], true);
+  }
+}
+
+try { history.pushState({ admNav: true, section: "overview" }, ""); } catch {}
+document.querySelectorAll("[data-adm-back]").forEach((b) => b.addEventListener("click", goAdmBack));
+document.querySelectorAll("[data-adm-fwd]").forEach((b) => b.addEventListener("click", goAdmForward));
+window.addEventListener("popstate", () => {
+  if (!adminState.teacher) return;
+  goAdmBack();
+});
 
 async function saveClassesToCloud() {
   await setDoc(doc(db, "behaviorPresets", "config_class_list"), {
@@ -968,6 +1016,7 @@ export function renderActiveSection() {
   else if (sec === "weekly") renderWeeklyBriefModule(root);
   else if (sec === "livequiz") renderLiveQuizModule(root);
   else if (sec === "studypacks") renderStudyPacksModule(root);
+  else if (sec === "duels") renderDuelsModule(root);
   else {
     renderAnalyticsSection(root, sec);
     if (sec === "classes") mountClassManagerCard(root);

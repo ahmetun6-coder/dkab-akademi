@@ -52,7 +52,11 @@
           <div id="hdr-student-info" class="text-xs font-semibold text-teal-700 truncate"></div>
         </div>
       </div>
-      <div class="flex items-center gap-2 shrink-0 relative">
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0 relative">
+        <div class="inline-flex items-center rounded-xl bg-slate-100 border border-slate-200 p-0.5">
+          <button id="btn-nav-back" type="button" title="Geri" disabled class="w-8 h-8 rounded-lg hover:bg-white disabled:opacity-35 text-slate-700 font-black text-sm flex items-center justify-center transition">←</button>
+          <button id="btn-nav-fwd" type="button" title="İleri" disabled class="w-8 h-8 rounded-lg hover:bg-white disabled:opacity-35 text-slate-700 font-black text-sm flex items-center justify-center transition">→</button>
+        </div>
         <button id="btn-notif-bell" type="button" title="Bildirimler" class="relative w-9 h-9 rounded-xl bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-800 flex items-center justify-center text-lg transition border border-slate-200">
           🔔
           <span id="notif-badge" class="hidden absolute -top-1.5 -right-1.5 min-w-[20px] h-5 px-1 rounded-full bg-rose-600 text-white text-[10px] font-black flex items-center justify-center shadow ring-2 ring-white">0</span>
@@ -140,6 +144,21 @@
         </div>
       </div>
       <span class="px-4 py-2 rounded-xl bg-amber-400 text-amber-950 font-black text-xs sm:text-sm shadow">Yarışmaya Gir →</span>
+    </a>
+
+    <!-- DUEL / BİLGİ KALESİ BANNER -->
+    <a href="duel.html" class="block bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 rounded-3xl p-4 sm:p-5 text-white shadow-lg hover:scale-[1.01] transition flex flex-wrap items-center justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <div class="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center text-2xl shrink-0">⚔️</div>
+        <div>
+          <div class="flex flex-wrap items-center gap-2">
+            <span class="font-black text-base sm:text-lg">Bilgi Kalesi — 1'e 1 Meydan Okuma</span>
+            <span id="duel-pending-pill" class="hidden px-2.5 py-0.5 rounded-full bg-white text-rose-700 font-black text-[11px] shadow animate-pulse">🔔 0 Meydan Okuma!</span>
+          </div>
+          <div class="text-xs text-amber-50 font-semibold">Avatarını seç, arkadaşlarına meydan oku, kupa kazan ve bilgi kalesini fethet!</div>
+        </div>
+      </div>
+      <span class="px-4 py-2 rounded-xl bg-slate-900 text-amber-300 font-black text-xs sm:text-sm shadow">Arenaya Gir →</span>
     </a>
 
     <!-- DASHBOARD TABS -->
@@ -322,7 +341,7 @@
     if (isFirebaseConfigured) { app = initializeApp(FIREBASE_CONFIG); auth = getAuth(app); db = getFirestore(app); }
 
     const state = {
-      student: null, assignedTests: [], pastAttempts: [], weeklyBriefs: [], studentSummary: null, studyPacks: [], packProgress: {},
+      student: null, assignedTests: [], pastAttempts: [], weeklyBriefs: [], studentSummary: null, studyPacks: [], packProgress: {}, incomingDuels: [],
       activeTest: null, activeQuestions: [], currentIndex: 0, answers: {}, examStartedAt: null,
       timerInterval: null, elapsedSeconds: 0, currentResult: null, reviewFilter: "all", isSubmitting: false
     };
@@ -423,14 +442,102 @@
       return 0;
     }
     function setLoading(show, text = "İşlem yapılıyor...") { $("loading-text").textContent = text; $("loading-overlay").classList.toggle("hidden", !show); }
-    function showView(viewId) {
+    let stuNavHistory = [];
+    let stuNavIndex = -1;
+    let currentViewName = "view-login";
+    let currentDashTab = "tests";
+
+    function updateStuNavButtons() {
+      const bBack = $("btn-nav-back");
+      const bFwd = $("btn-nav-fwd");
+      if (bBack) bBack.disabled = stuNavIndex <= 0;
+      if (bFwd) bFwd.disabled = stuNavIndex < 0 || stuNavIndex >= stuNavHistory.length - 1;
+    }
+
+    function pushStuNavState(viewId, tabName = currentDashTab) {
+      if (viewId === "view-login") {
+        stuNavHistory = [];
+        stuNavIndex = -1;
+        updateStuNavButtons();
+        return;
+      }
+      const cur = stuNavHistory[stuNavIndex];
+      if (cur && cur.viewId === viewId && (viewId !== "view-dashboard" || cur.tabName === tabName)) {
+        updateStuNavButtons();
+        return;
+      }
+      stuNavHistory = stuNavHistory.slice(0, stuNavIndex + 1);
+      stuNavHistory.push({ viewId, tabName });
+      stuNavIndex = stuNavHistory.length - 1;
+      try {
+        history.pushState({ stuNav: true, idx: stuNavIndex }, "");
+      } catch {}
+      updateStuNavButtons();
+    }
+
+    function applyStuNavEntry(entry) {
+      if (!entry) return;
+      if (entry.viewId === "view-exam" && !state.activeTest) {
+        showView("view-dashboard", { skipHistory: true });
+        return;
+      }
+      if ((entry.viewId === "view-result" || entry.viewId === "view-certificate") && !state.currentResult) {
+        showView("view-dashboard", { skipHistory: true });
+        return;
+      }
+      if (entry.viewId === "view-dashboard") {
+        setDashboardTab(entry.tabName || "tests", { skipHistory: true });
+        renderDashboard();
+      }
+      showView(entry.viewId, { skipHistory: true });
+    }
+
+    function goStuBack() {
+      if (isExamActiveView()) {
+        saveExamDraft();
+        const leave = confirm("Sınav devam ediyor! Çıkmak istediğine emin misin?\n(Cevapların kaydedildi; İptal'e basarsan soruna devam edersin.)");
+        if (!leave) {
+          try { history.pushState({ stuNav: true, idx: stuNavIndex }, ""); } catch {}
+          return;
+        }
+        if (state.timerInterval) clearInterval(state.timerInterval);
+      }
+      if (stuNavIndex > 0) {
+        stuNavIndex--;
+        applyStuNavEntry(stuNavHistory[stuNavIndex]);
+        updateStuNavButtons();
+      } else if (currentViewName !== "view-dashboard" && state.student) {
+        renderDashboard();
+        showView("view-dashboard", { skipHistory: true });
+        updateStuNavButtons();
+      } else if (state.student) {
+        // Ana paneldeyken yanlışlıkla telefon geri tuşuna basınca siteden atma
+        try { history.pushState({ stuNav: true, idx: stuNavIndex }, ""); } catch {}
+      }
+    }
+
+    function goStuForward() {
+      if (stuNavIndex < stuNavHistory.length - 1) {
+        stuNavIndex++;
+        applyStuNavEntry(stuNavHistory[stuNavIndex]);
+        updateStuNavButtons();
+      }
+    }
+
+    $("btn-nav-back")?.addEventListener("click", goStuBack);
+    $("btn-nav-fwd")?.addEventListener("click", goStuForward);
+
+    function showView(viewId, opts = {}) {
+      currentViewName = viewId;
       ["view-login", "view-dashboard", "view-exam", "view-result", "view-certificate"].forEach((id) => $(id).classList.toggle("hidden", id !== viewId));
       $("main-header").classList.toggle("hidden", viewId === "view-login");
       $("btn-go-dashboard").classList.toggle("hidden", viewId === "view-dashboard" || viewId === "view-exam");
+      if (!opts.skipHistory) pushStuNavState(viewId, currentDashTab);
       window.scrollTo({ top: 0, behavior: "smooth" });
     }
 
-    function setDashboardTab(tabName) {
+    function setDashboardTab(tabName, opts = {}) {
+      currentDashTab = tabName;
       const tabs = [
         { name: "tests", btn: $("tab-btn-tests"), panel: $("dash-tab-tests") },
         { name: "archive", btn: $("tab-btn-archive"), panel: $("dash-tab-archive") },
@@ -443,6 +550,9 @@
           ? "py-2.5 px-2 rounded-xl bg-teal-700 text-white font-extrabold text-xs sm:text-sm transition"
           : "py-2.5 px-2 rounded-xl text-slate-700 hover:bg-slate-100 font-extrabold text-xs sm:text-sm transition";
       });
+      if (!opts.skipHistory && currentViewName === "view-dashboard") {
+        pushStuNavState("view-dashboard", tabName);
+      }
     }
     $("tab-btn-tests").addEventListener("click", () => setDashboardTab("tests"));
     $("tab-btn-archive").addEventListener("click", () => setDashboardTab("archive"));
@@ -508,13 +618,14 @@
     async function loadStudentDashboardData() {
       setLoading(true, "Verilerin yükleniyor...");
       try {
-        const [testSnaps, attSnaps, wbSnaps, sumSnap, spSnaps, spProgSnaps] = await Promise.all([
+        const [testSnaps, attSnaps, wbSnaps, sumSnap, spSnaps, spProgSnaps, duelInSnaps] = await Promise.all([
           getDocs(query(collection(db, "tests"), where("active", "==", true), where("assignedClasses", "array-contains", state.student.classId))),
           getDocs(query(collection(db, "testAttempts"), where("studentUid", "==", state.student.uid))),
           getDocs(query(collection(db, "weeklyBriefs"), where("published", "==", true), where("classes", "array-contains", state.student.classId))).catch(() => ({ docs: [] })),
           getDoc(doc(db, "studentSummaries", state.student.uid)).catch(() => ({ exists: () => false })),
           getDocs(query(collection(db, "studyPacks"), where("published", "==", true), where("targetStudentUids", "array-contains", state.student.uid))).catch(() => ({ docs: [] })),
-          getDocs(query(collection(db, "studyPackProgress"), where("studentUid", "==", state.student.uid))).catch(() => ({ docs: [] }))
+          getDocs(query(collection(db, "studyPackProgress"), where("studentUid", "==", state.student.uid))).catch(() => ({ docs: [] })),
+          getDocs(query(collection(db, "duels"), where("opponentUid", "==", state.student.uid), where("status", "==", "pending"))).catch(() => ({ docs: [] }))
         ]);
         state.assignedTests = testSnaps.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.weekNumber || 0) - (a.weekNumber || 0));
         state.pastAttempts = attSnaps.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => getAttemptMillis(b) - getAttemptMillis(a));
@@ -523,6 +634,12 @@
         state.studyPacks = spSnaps.docs.map((d) => ({ id: d.id, ...d.data() })).sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
         state.packProgress = {};
         spProgSnaps.docs.forEach((d) => { const x = d.data(); state.packProgress[x.packId] = x.completedStepIds || []; });
+        state.incomingDuels = duelInSnaps.docs.map((d) => ({ id: d.id, ...d.data() }));
+        const dPill = $("duel-pending-pill");
+        if (dPill) {
+          dPill.textContent = `🔔 ${state.incomingDuels.length} Meydan Okuma!`;
+          dPill.classList.toggle("hidden", state.incomingDuels.length === 0);
+        }
         renderDashboard();
       } catch (err) { alert("Veriler alınamadı: " + err.message); } finally { setLoading(false); }
     }
@@ -998,6 +1115,17 @@
     function buildStudentNotifications() {
       const items = [];
       if (!state.student) return items;
+
+      (state.incomingDuels || []).forEach((d) => {
+        items.push({
+          id: `duel_${d.id}`,
+          icon: "⚔️",
+          title: "Yeni Meydan Okuma Geldi!",
+          body: `${d.challengerName} (${d.challengerClass}) sana Bilgi Kalesi'nde meydan okudu!`,
+          meta: "Bilgi Kalesi Arenası",
+          action: () => { window.location.href = "duel.html"; }
+        });
+      });
 
       const split = splitCurrentAndArchive();
       split.currentPacks.forEach((p) => {
@@ -1513,21 +1641,8 @@
       }
     }
     window.addEventListener("popstate", () => {
-      if (!isExamActiveView()) {
-        examBackGuardPushed = false;
-        return;
-      }
-      saveExamDraft();
-      const leave = confirm("Sınav devam ediyor! Çıkmak istediğine emin misin?\n(Cevapların kaydedildi; İptal'e basarsan soruna devam edersin.)");
-      if (!leave) {
-        examBackGuardPushed = false;
-        ensureExamBackGuard();
-      } else {
-        examBackGuardPushed = false;
-        if (state.timerInterval) clearInterval(state.timerInterval);
-        renderDashboard();
-        showView("view-dashboard");
-      }
+      if (!state.student || currentViewName === "view-login") return;
+      goStuBack();
     });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") flushActiveDraft();

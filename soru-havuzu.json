@@ -1,0 +1,486 @@
+{
+  "version": "2026-12-25-starter",
+  "note": "Test paketi (32 soru). Tam 520+ soruluk paketle dogrudan degistirilebilir.",
+  "questions": [
+    {
+      "id": "dkab5_u1_001",
+      "sinif": 5,
+      "ders": "DKAB",
+      "unite": 1,
+      "konu": "Tevhit",
+      "q": "Allah'ın bir ve tek olduğuna, eşi ve benzeri bulunmadığına inanmaya ne ad verilir?",
+      "o": {
+        "A": "İhlas",
+        "B": "Tevhit",
+        "C": "Taharet",
+        "D": "Kıraat"
+      },
+      "a": "B"
+    },
+    {
+      "id": "dkab5_u1_002",
+      "sinif": 5,
+      "ders": "DKAB",
+      "unite": 1,
+      "konu": "Tevhit",
+      "q": "Allah'a başka varlıkları ortak veya denk görmeye ne ad verilir?",
+      "o": {
+        "A": "Şirk",
+        "B": "Samed",
+        "C": "İnfak",
+        "D": "Kıyam"
+      },
+      "a": "A"
+    },
+    {
+      "id": "dkab5_u1_003",
+      "sinif": 5,
+      "ders": "DKAB",
+      "unite": 1,
+      "konu": "Esmayıhüsna",
+      "q": "Allah'ın güzel isimlerinin tamamına ne ad verilir?",
+      "o": {
+        "A": "Esmayıhüsna",
+        "B": "Asrısaadet",
+        "C": "Ehlibeyt",
+        "D": "Hicaz"
+      },
+      "a": "A"
+    },
+    {
+      "id": "dkab5_u1_004",
+      "sinif": 5,
+      "ders": "DKAB",
+      "unite": 1,
+      "konu": "Esmayıhüsna",
+      "q": "Allah'ın gizli ve açık her şeyi eksiksiz bilmesini ifade eden güzel ismi hangisidir?",
+      "o": {
+        "A": "Basir",
+        "B": "Semi",
+        "C": "Âlim",
+        "D": "Kadir"
+      },
+      "a": "C"
+    },
+    {
+      "id": "dkab5_u1_005",
+      "sinif": 5,
+      "ders": "DKAB",
+      "unite": 1,
+      "konu": "Esmayıhüsna",
+      "q": "Allah'ın her şeyi işitmesi ve duaları duyması hangi güzel ismiyle ifade edilir?",
+      "o": {
+        "A": "Semi",
+        "B": "Basir",
+        "C": "Kadir",
+        "D": "Samed"
+      },
+      "a": "A"
+    },
+    {
+      "id": "dkab5_u1_006",
+      "sinif": 5,
+      "ders": "DKAB",
+      "unite": 1,
+      "konu": "Esmayıhüsna",
+      "q": "Allah'ın sonsuz güç ve kudret sahibi olmasını ifade eden güzel ismi hangisidir?",
+      "o": {
+        "A": "Rahman",
+        "B": "Rahîm",
+        "C": "Basir",
+        "D": "Kadir"
+      },
+      "a": "D"
+    },
+    {
+      "id": "dkab5_u1_007",
+      "sinif": 5,
+      "ders": "DKAB",
+      "unite": 1,
+      "konu": "İhlas Suresi",
+      "q": "İhlas suresinde geçen 'Samed' isminin anlamı nedir?",
+      "o": {
+        "A": "Her şeyi işiten",
+        "B": "Hiçbir şeye muhtaç olmayan",
+        "C": "Her şeyi gören",
+        "D": "Yalnızca ahirette merhamet eden"
+      },
+      "a": "B"
+    },
+    {
+      "id": "dkab5_u1_008",
+      "sinif": 5,
+      "ders": "DKAB",
+      "unite": 1,
+      "konu": "İhlas Suresi",
+      "q": "'Lem yelid ve lem yûled' ayetinin anlamı aşağıdakilerden hangisidir?",
+      "o": {
+        "A": "O, Allah'tır, tektir.",
+        "B": "Allah Samed'dir.",
+        "C": "O, doğurmamış ve doğmamıştır.",
+        "D": "O'nun hiçbir dengi yoktur."
+      },
+      "a": "C"
+    },
+    {
+      "id": "dkab5_u2_001",
+      "sinif": 5,
+      "ders": "DKAB",
+      "unite": 2,
+      "konu": "Namaz Çeşitleri",
+      "q": "Aşağıdaki namazlardan hangisi vacip namazlardandır?",
+      "o": {
+        "A": "Sabah namazı",
+        "B": "Teravih namazı",
+        "C": "Vitir namazı",
+        "D": "Cuma namazı"
+      },
+      "a": "C"
+    },
+    {
+      "id": "dkab5_u2_002",
+      "sinif": 5,
+      "ders": "DKAB",
+      "unite": 2,
+      "konu": "Namaz Çeşitleri",
+      "q": "Ramazan ayında yatsı ile vitir arasında kılınan sünnet namaz hangisidir?",
+      "o": {
+        "A": "Teheccüt",
+        "B": "Teravih",
+        "C": "Bayram",
+        "D": "Cenaze"
+      },
+      "a": "B"
+    },
+    {
+      "id": "dkab5_u2_003",
+      "sinif": 5,
+      "ders": "DKAB",
+      "unite": 2,
+      "konu": "Hazırlık Şartları",
+      "q": "Namaz kılınan yerin ve elbisenin temiz tutulmasına ne ad verilir?",
+      "o": {
+        "A": "Hadesten taharet",
+        "B": "Necasetten taharet",
+        "C": "Setriavret",
+        "D": "İstikbalikıble"
+      },
+      "a": "B"
+    },
+    {
+      "id": "dkab5_u2_004",
+      "sinif": 5,
+      "ders": "DKAB",
+      "unite": 2,
+      "konu": "Hazırlık Şartları",
+      "q": "Suyun bulunmadığı veya kullanılamadığı durumlarda temiz toprakla alınan abdeste ne denir?",
+      "o": {
+        "A": "Gusül",
+        "B": "Taharet",
+        "C": "Teyemmüm",
+        "D": "Kıraat"
+      },
+      "a": "C"
+    },
+    {
+      "id": "dkab5_u2_005",
+      "sinif": 5,
+      "ders": "DKAB",
+      "unite": 2,
+      "konu": "Kılınış Şartları",
+      "q": "Namaza 'Allahüekber' diyerek başlamaya ne ad verilir?",
+      "o": {
+        "A": "İftitah tekbiri",
+        "B": "Kıyam",
+        "C": "Rükû",
+        "D": "Ka'de-i ahîre"
+      },
+      "a": "A"
+    },
+    {
+      "id": "dkab5_u2_006",
+      "sinif": 5,
+      "ders": "DKAB",
+      "unite": 2,
+      "konu": "Rekâtlar",
+      "q": "Akşam namazının farzı kaç rekâttır?",
+      "o": {
+        "A": "2",
+        "B": "3",
+        "C": "4",
+        "D": "5"
+      },
+      "a": "B"
+    },
+    {
+      "id": "dkab5_u2_007",
+      "sinif": 5,
+      "ders": "DKAB",
+      "unite": 2,
+      "konu": "Cemaatle Namaz",
+      "q": "Rükû ve secde yapılmadan sadece ayakta (kıyamda) kılınan namaz hangisidir?",
+      "o": {
+        "A": "Bayram namazı",
+        "B": "Cuma namazı",
+        "C": "Cenaze namazı",
+        "D": "Vitir namazı"
+      },
+      "a": "C"
+    },
+    {
+      "id": "dkab5_u2_008",
+      "sinif": 5,
+      "ders": "DKAB",
+      "unite": 2,
+      "konu": "Tahiyyat Duası",
+      "q": "Namazların oturuşlarında okunan ve kelimeişehadet ile biten dua hangisidir?",
+      "o": {
+        "A": "Sübhaneke",
+        "B": "Tahiyyat",
+        "C": "Kunut",
+        "D": "Rabbena"
+      },
+      "a": "B"
+    },
+    {
+      "id": "siyer5_u1_001",
+      "sinif": 5,
+      "ders": "Siyer",
+      "unite": 1,
+      "konu": "Doğduğu Çevre",
+      "q": "Mekke, Medine ve Taif şehirlerini içine alan coğrafi bölgeye ne ad verilir?",
+      "o": {
+        "A": "Hicaz",
+        "B": "Yemen",
+        "C": "Şam",
+        "D": "Busra"
+      },
+      "a": "A"
+    },
+    {
+      "id": "siyer5_u1_002",
+      "sinif": 5,
+      "ders": "Siyer",
+      "unite": 1,
+      "konu": "Fil Vakası",
+      "q": "Peygamberimizin doğduğu yıl Kâbe'yi yıkmak için ordusuyla Mekke'ye yürüyen Yemen Valisi kimdir?",
+      "o": {
+        "A": "Ebu Talib",
+        "B": "Ebrehe",
+        "C": "Bahira",
+        "D": "Haris"
+      },
+      "a": "B"
+    },
+    {
+      "id": "siyer5_u1_003",
+      "sinif": 5,
+      "ders": "Siyer",
+      "unite": 1,
+      "konu": "Fil Vakası",
+      "q": "Ebrehe'nin ordusunu taşlarla bozguna uğratan kuşların adı nedir?",
+      "o": {
+        "A": "Hüdhüd",
+        "B": "Ebabil",
+        "C": "Güvercin",
+        "D": "Serçe"
+      },
+      "a": "B"
+    },
+    {
+      "id": "siyer5_u1_004",
+      "sinif": 5,
+      "ders": "Siyer",
+      "unite": 1,
+      "konu": "Cahiliye",
+      "q": "İslamiyet'ten önce savaşmanın yasak olduğu dört aya ne ad verilirdi?",
+      "o": {
+        "A": "Haram aylar",
+        "B": "Hicri aylar",
+        "C": "Panayır ayları",
+        "D": "Hüzün ayları"
+      },
+      "a": "A"
+    },
+    {
+      "id": "siyer5_u1_005",
+      "sinif": 5,
+      "ders": "Siyer",
+      "unite": 1,
+      "konu": "Doğumu",
+      "q": "Peygamberimiz Hz. Muhammed (sav) hangi yılda ve nerede doğmuştur?",
+      "o": {
+        "A": "610 - Medine",
+        "B": "571 - Mekke",
+        "C": "622 - Taif",
+        "D": "571 - Medine"
+      },
+      "a": "B"
+    },
+    {
+      "id": "siyer5_u1_006",
+      "sinif": 5,
+      "ders": "Siyer",
+      "unite": 1,
+      "konu": "Çocukluğu",
+      "q": "Peygamberimizin Sadoğulları yurdunda yanında kaldığı sütannesi kimdir?",
+      "o": {
+        "A": "Ümmü Eymen",
+        "B": "Halime Hatun",
+        "C": "Hz. Amine",
+        "D": "Ümmü Süleym"
+      },
+      "a": "B"
+    },
+    {
+      "id": "siyer5_u1_007",
+      "sinif": 5,
+      "ders": "Siyer",
+      "unite": 1,
+      "konu": "Çocukluğu",
+      "q": "Peygamberimizin annesi Hz. Amine, Medine dönüşünde hangi köyde vefat etmiştir?",
+      "o": {
+        "A": "Busra",
+        "B": "Kuba",
+        "C": "Ebva",
+        "D": "San'a"
+      },
+      "a": "C"
+    },
+    {
+      "id": "siyer5_u1_008",
+      "sinif": 5,
+      "ders": "Siyer",
+      "unite": 1,
+      "konu": "Çocukluğu",
+      "q": "Peygamberimizin 12 yaşında amcası Ebu Talib'le çıktığı Şam yolculuğunda karşılaştığı rahip kimdir?",
+      "o": {
+        "A": "Bahira",
+        "B": "Ebrehe",
+        "C": "Haris",
+        "D": "Hakim"
+      },
+      "a": "A"
+    },
+    {
+      "id": "siyer5_u2_001",
+      "sinif": 5,
+      "ders": "Siyer",
+      "unite": 2,
+      "konu": "Asrısaadet",
+      "q": "Hz. Muhammed'in (sav) peygamberlik görevini yaptığı 'Mutluluk Asrı'na ne ad verilir?",
+      "o": {
+        "A": "Cahiliye",
+        "B": "Asrısaadet",
+        "C": "Fil Yılı",
+        "D": "Hüzün Yılı"
+      },
+      "a": "B"
+    },
+    {
+      "id": "siyer5_u2_002",
+      "sinif": 5,
+      "ders": "Siyer",
+      "unite": 2,
+      "konu": "Çocuklarla İletişim",
+      "q": "Serçesi öldüğü için üzülen ve Peygamberimizin 'Kuş Babası' diye teselli ettiği çocuk sahabi kimdir?",
+      "o": {
+        "A": "Ebu Umeyr",
+        "B": "Rafi",
+        "C": "Numan",
+        "D": "Ebu Mahzure"
+      },
+      "a": "A"
+    },
+    {
+      "id": "siyer5_u2_003",
+      "sinif": 5,
+      "ders": "Siyer",
+      "unite": 2,
+      "konu": "Çocuklarla İletişim",
+      "q": "Hurma düşürmek için ağaca taş atarken yakalanınca Peygamberimizin tatlı dille uyardığı çocuk kimdir?",
+      "o": {
+        "A": "Numan",
+        "B": "Rafi",
+        "C": "Beşir",
+        "D": "Üsame"
+      },
+      "a": "B"
+    },
+    {
+      "id": "siyer5_u2_004",
+      "sinif": 5,
+      "ders": "Siyer",
+      "unite": 2,
+      "konu": "Çocuklarla İletişim",
+      "q": "Sesini beğendiği için Peygamberimizin Mekke'de ezan okumasına izin verdiği genç sahabi kimdir?",
+      "o": {
+        "A": "Ebu Mahzure",
+        "B": "Ebu Umeyr",
+        "C": "Rafi",
+        "D": "Beşir"
+      },
+      "a": "A"
+    },
+    {
+      "id": "siyer5_u2_005",
+      "sinif": 5,
+      "ders": "Siyer",
+      "unite": 2,
+      "konu": "Yanında Yetişenler",
+      "q": "Beş yaşından itibaren Peygamberimizin himayesinde büyüyen ve ilk Müslüman çocuk olan sahabi kimdir?",
+      "o": {
+        "A": "Hz. Enes",
+        "B": "Hz. Zeyd",
+        "C": "Hz. Ali",
+        "D": "Hz. Cafer"
+      },
+      "a": "C"
+    },
+    {
+      "id": "siyer5_u2_006",
+      "sinif": 5,
+      "ders": "Siyer",
+      "unite": 2,
+      "konu": "Yanında Yetişenler",
+      "q": "Taif'te atılan taşlar Peygamberimize değmesin diye bedenini siper eden ve Kur'an'da adı geçen tek sahabi kimdir?",
+      "o": {
+        "A": "Hz. Ali",
+        "B": "Hz. Zeyd bin Harise",
+        "C": "Hz. Enes bin Malik",
+        "D": "Hz. Üsame"
+      },
+      "a": "B"
+    },
+    {
+      "id": "siyer5_u2_007",
+      "sinif": 5,
+      "ders": "Siyer",
+      "unite": 2,
+      "konu": "Yanında Yetişenler",
+      "q": "Peygamberimize on yıl hizmet ettiği için 'Peygamber'in küçük hizmetkârı' olarak anılan sahabi kimdir?",
+      "o": {
+        "A": "Hz. Enes bin Malik",
+        "B": "Hz. Ali",
+        "C": "Hz. Zeyd",
+        "D": "Hz. Numan"
+      },
+      "a": "A"
+    },
+    {
+      "id": "siyer5_u2_008",
+      "sinif": 5,
+      "ders": "Siyer",
+      "unite": 2,
+      "konu": "Yetimler",
+      "q": "Babası Uhud'da şehit olan ve Peygamberimizin 'Ben senin baban olayım' diyerek teselli ettiği yetim çocuk kimdir?",
+      "o": {
+        "A": "Rafi",
+        "B": "Beşir",
+        "C": "Ebu Umeyr",
+        "D": "Numan"
+      },
+      "a": "B"
+    }
+  ]
+}

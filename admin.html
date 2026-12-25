@@ -79,11 +79,15 @@
 
   <div id="admin-app-view" class="hidden no-print min-h-screen flex flex-col lg:flex-row">
     <header class="lg:hidden sticky top-0 z-30 bg-white border-b border-slate-200 px-4 py-3 flex items-center justify-between">
-      <div class="flex items-center gap-2.5">
-        <button id="btn-mobile-menu" type="button" class="p-2 rounded-xl bg-slate-100 text-slate-800 font-black">☰</button>
-        <div>
-          <div class="font-black text-slate-900 text-sm leading-tight">DKAB Akademi</div>
-          <div id="mobile-active-title" class="text-[11px] font-bold text-teal-700">Genel Bakış</div>
+      <div class="flex items-center gap-2 min-w-0">
+        <button id="btn-mobile-menu" type="button" class="p-2 rounded-xl bg-slate-100 text-slate-800 font-black shrink-0">☰</button>
+        <div class="inline-flex items-center rounded-xl bg-slate-100 border border-slate-200 p-0.5 shrink-0">
+          <button type="button" data-adm-back title="Geri" disabled class="w-7 h-7 rounded-lg hover:bg-white disabled:opacity-35 text-slate-700 font-black text-xs flex items-center justify-center transition">←</button>
+          <button type="button" data-adm-fwd title="İleri" disabled class="w-7 h-7 rounded-lg hover:bg-white disabled:opacity-35 text-slate-700 font-black text-xs flex items-center justify-center transition">→</button>
+        </div>
+        <div class="min-w-0">
+          <div class="font-black text-slate-900 text-sm leading-tight truncate">DKAB Akademi</div>
+          <div id="mobile-active-title" class="text-[11px] font-bold text-teal-700 truncate">Genel Bakış</div>
         </div>
       </div>
       <div class="flex items-center gap-2">
@@ -95,11 +99,17 @@
     <div id="sidebar-backdrop" class="hidden fixed inset-0 z-30 bg-slate-900/50 lg:hidden"></div>
 
     <aside id="admin-sidebar" class="fixed lg:sticky top-0 left-0 z-40 h-screen w-68 bg-white border-r border-slate-200 flex flex-col -translate-x-full lg:translate-x-0 transition-transform duration-200 shrink-0">
-      <div class="p-5 border-b border-slate-100 flex items-center gap-3">
-        <div class="w-10 h-10 rounded-xl geo-bg text-white flex items-center justify-center font-black text-lg shrink-0">D</div>
-        <div class="min-w-0">
-          <div class="font-black text-slate-900 leading-tight truncate">DKAB Akademi</div>
-          <div id="sidebar-teacher-name" class="text-xs font-bold text-teal-700 truncate">Öğretmen Paneli</div>
+      <div class="p-4 border-b border-slate-100 flex items-center justify-between gap-2">
+        <div class="flex items-center gap-2.5 min-w-0">
+          <div class="w-10 h-10 rounded-xl geo-bg text-white flex items-center justify-center font-black text-lg shrink-0">D</div>
+          <div class="min-w-0">
+            <div class="font-black text-slate-900 leading-tight truncate">DKAB Akademi</div>
+            <div id="sidebar-teacher-name" class="text-xs font-bold text-teal-700 truncate">Öğretmen Paneli</div>
+          </div>
+        </div>
+        <div class="inline-flex items-center rounded-xl bg-slate-100 border border-slate-200 p-0.5 shrink-0">
+          <button type="button" data-adm-back title="Önceki Bölüm" disabled class="w-7 h-7 rounded-lg hover:bg-white disabled:opacity-35 text-slate-700 font-black text-xs flex items-center justify-center transition">←</button>
+          <button type="button" data-adm-fwd title="Sonraki Bölüm" disabled class="w-7 h-7 rounded-lg hover:bg-white disabled:opacity-35 text-slate-700 font-black text-xs flex items-center justify-center transition">→</button>
         </div>
       </div>
 
@@ -118,6 +128,7 @@
         <button data-section="weekly" class="nav-btn w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-slate-100 flex items-center gap-2.5 transition"><span>🌟</span><span>12. Haftalık Konu & Öğrenci</span></button>
         <button data-section="livequiz" class="nav-btn w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-slate-100 flex items-center gap-2.5 transition"><span>🏆</span><span>13. Canlı Yarışma</span></button>
         <button data-section="studypacks" class="nav-btn w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-slate-100 flex items-center gap-2.5 transition"><span>🎯</span><span>14. Destek & Zenginleştirme</span></button>
+        <button data-section="duels" class="nav-btn w-full text-left px-3.5 py-2.5 rounded-xl hover:bg-slate-100 flex items-center gap-2.5 transition"><span>⚔️</span><span>15. Meydan Okuma</span></button>
       </nav>
 
       <div class="p-3 border-t border-slate-100 space-y-2">

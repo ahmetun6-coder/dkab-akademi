@@ -1,0 +1,1455 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>DKAB Akademi – Bilgi Kalesi (1'e 1 Meydan Okuma)</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet" />
+  <style>
+    body { font-family: 'Nunito', system-ui, sans-serif; background: #0b1120; color: #f8fafc; -webkit-tap-highlight-color: transparent; }
+    .arena-bg { background: radial-gradient(circle at top, #1e1b4b 0%, #0f172a 55%, #090d1a 100%); }
+    @keyframes popIn { 0% { transform: scale(0.92); opacity: 0; } 70% { transform: scale(1.03); opacity: 1; } 100% { transform: scale(1); opacity: 1; } }
+    .animate-pop { animation: popIn 0.28s ease-out both; }
+    @keyframes shakeHit { 0%,100% { transform: translateX(0); } 20% { transform: translateX(-8px) rotate(-2deg); } 40% { transform: translateX(8px) rotate(2deg); } 60% { transform: translateX(-5px); } 80% { transform: translateX(5px); } }
+    .animate-hit { animation: shakeHit 0.42s ease-in-out; }
+    @keyframes floatDmg { 0% { opacity: 1; transform: translateY(0) scale(1); } 100% { opacity: 0; transform: translateY(-28px) scale(1.2); } }
+    .dmg-pop { animation: floatDmg 0.85s ease-out forwards; }
+    .opt-btn { transition: transform 0.12s ease, opacity 0.2s ease; }
+    .opt-btn:active { transform: scale(0.97); }
+  </style>
+  <script src="firebase-config.js?v=20261225"></script>
+</head>
+<body class="min-h-screen arena-bg flex flex-col">
+
+  <!-- TOP BAR -->
+  <header class="sticky top-0 z-30 bg-slate-900/90 backdrop-blur border-b border-white/10 px-3 sm:px-4 py-3">
+    <div class="max-w-4xl mx-auto flex items-center justify-between gap-2">
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-0.5 shrink-0">
+          <button id="btn-duel-back" type="button" title="Geri" class="w-8 h-8 rounded-lg hover:bg-white/15 text-white font-black text-sm flex items-center justify-center transition">←</button>
+          <button id="btn-duel-fwd" type="button" title="İleri" disabled class="w-8 h-8 rounded-lg hover:bg-white/15 disabled:opacity-35 text-white font-black text-sm flex items-center justify-center transition">→</button>
+        </div>
+        <a id="btn-duel-panel" href="index.html" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-extrabold text-white transition shrink-0">Ana Panel</a>
+        <div class="truncate">
+          <div class="font-black text-sm sm:text-base text-amber-300 truncate">⚔️ Bilgi Kalesi</div>
+          <div id="hdr-duel-stu" class="text-[11px] font-bold text-slate-300 truncate">Oturum kontrol ediliyor...</div>
+        </div>
+      </div>
+      <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+        <button id="btn-duel-sfx" type="button" class="px-2.5 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-extrabold text-white border border-white/15">🔊 Ses</button>
+      </div>
+    </div>
+  </header>
+
+  <div id="duel-toast" class="hidden fixed bottom-5 right-5 z-50 max-w-xs px-4 py-3 rounded-2xl shadow-2xl font-extrabold text-xs sm:text-sm text-white bg-teal-700 border border-white/20"></div>
+
+  <main class="flex-1 max-w-4xl w-full mx-auto p-3 sm:p-6 space-y-5">
+
+    <!-- LOADING / DISABLED STATE -->
+    <section id="v-loading" class="py-16 text-center space-y-3">
+      <div class="w-12 h-12 border-4 border-amber-400 border-t-transparent rounded-full animate-spin mx-auto"></div>
+      <div id="v-loading-msg" class="text-sm font-extrabold text-slate-300">Bilgi Kalesi hazırlanıyor...</div>
+    </section>
+
+    <!-- VIEW 1: ARENA HOME -->
+    <section id="v-arena" class="hidden space-y-5 animate-pop">
+      <!-- PLAYER PROFILE & RANK BANNER -->
+      <div id="profile-banner" class="rounded-3xl p-4 sm:p-5 border-2 border-amber-400/50 bg-gradient-to-br from-slate-800/90 to-indigo-950/90 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+        <div class="flex items-center gap-3.5 min-w-0">
+          <button id="btn-open-avatar" type="button" title="Avatarı Değiştir" class="relative w-16 h-16 sm:w-18 sm:h-18 rounded-2xl flex items-center justify-center text-4xl shadow-lg border-2 shrink-0 hover:scale-105 transition">
+            <span id="me-avatar">🦖</span>
+            <span class="absolute -bottom-1.5 -right-1.5 w-6 h-6 rounded-full bg-amber-400 text-slate-950 text-xs font-black flex items-center justify-center shadow">✏️</span>
+          </button>
+          <div class="min-w-0">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <span id="me-rank-badge" class="px-2.5 py-0.5 rounded-full bg-amber-400/20 border border-amber-400/50 text-amber-300 text-[11px] font-black">🌱 Çırak</span>
+              <span id="me-class-badge" class="px-2 py-0.5 rounded-full bg-white/10 text-teal-200 text-[11px] font-extrabold">5/A</span>
+            </div>
+            <div id="me-name" class="font-black text-lg sm:text-xl text-white truncate mt-0.5">Öğrenci</div>
+            <div class="w-44 sm:w-56 h-2 bg-slate-900 rounded-full overflow-hidden mt-1.5">
+              <div id="me-rank-bar" class="h-full bg-gradient-to-r from-amber-400 to-orange-500 transition-all" style="width:10%"></div>
+            </div>
+            <div id="me-rank-next" class="text-[10px] font-bold text-slate-400 mt-0.5"></div>
+          </div>
+        </div>
+        <div class="grid grid-cols-3 gap-2 text-center shrink-0">
+          <div class="px-3 py-2 rounded-2xl bg-white/10 border border-white/10">
+            <div id="me-cups" class="text-xl font-black text-amber-300">0</div>
+            <div class="text-[10px] font-bold text-slate-300">🏆 Kupa</div>
+          </div>
+          <div class="px-3 py-2 rounded-2xl bg-emerald-500/15 border border-emerald-400/30">
+            <div id="me-wins" class="text-xl font-black text-emerald-300">0</div>
+            <div class="text-[10px] font-bold text-emerald-200">⚔️ Zafer</div>
+          </div>
+          <div class="px-3 py-2 rounded-2xl bg-indigo-500/15 border border-indigo-400/30">
+            <div id="me-matches" class="text-xl font-black text-indigo-200">0</div>
+            <div class="text-[10px] font-bold text-indigo-200">🎮 Maç</div>
+          </div>
+        </div>
+      </div>
+
+      <!-- NAVIGATION TABS -->
+      <div class="grid grid-cols-4 gap-1.5 bg-white/5 p-1.5 rounded-2xl border border-white/10">
+        <button type="button" data-atab="challenge" class="atab-btn py-2.5 px-1.5 rounded-xl bg-amber-400 text-slate-950 font-black text-xs sm:text-sm transition">⚔️ Meydan Oku</button>
+        <button type="button" data-atab="pending" class="atab-btn relative py-2.5 px-1.5 rounded-xl text-slate-200 hover:bg-white/10 font-extrabold text-xs sm:text-sm transition">
+          🔔 Gelenler <span id="tab-pending-badge" class="hidden ml-1 px-1.5 py-0.5 rounded-full bg-rose-500 text-white text-[10px] font-black">0</span>
+        </button>
+        <button type="button" data-atab="leaders" class="atab-btn py-2.5 px-1.5 rounded-xl text-slate-200 hover:bg-white/10 font-extrabold text-xs sm:text-sm transition">🏆 Liderlik</button>
+        <button type="button" data-atab="history" class="atab-btn py-2.5 px-1.5 rounded-xl text-slate-200 hover:bg-white/10 font-extrabold text-xs sm:text-sm transition">📜 Geçmiş</button>
+      </div>
+
+      <!-- TAB CONTENT -->
+      <div id="arena-tab-body" class="space-y-4"></div>
+    </section>
+
+    <!-- VIEW 2: ACTIVE CASTLE BATTLE -->
+    <section id="v-battle" class="hidden space-y-4 animate-pop">
+      <!-- DUAL CASTLE HUD -->
+      <div class="grid grid-cols-2 gap-3">
+        <!-- MY CASTLE -->
+        <div id="castle-me-card" class="relative p-3.5 rounded-2xl bg-slate-900/90 border-2 border-teal-400/60 space-y-2">
+          <div class="flex items-center gap-2">
+            <span id="btl-me-av" class="w-10 h-10 rounded-xl flex items-center justify-center text-2xl shrink-0 border">🦖</span>
+            <div class="min-w-0 flex-1">
+              <div id="btl-me-name" class="font-black text-xs sm:text-sm text-white truncate">Sen</div>
+              <div class="text-[11px] font-black text-amber-300">⭐ <span id="btl-me-score">0</span></div>
+            </div>
+          </div>
+          <div class="space-y-1">
+            <div class="flex justify-between text-[10px] font-black text-teal-200"><span>🏰 Kalen</span><span id="btl-me-hp-txt">100 HP</span></div>
+            <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden"><div id="btl-me-hp-bar" class="h-full bg-gradient-to-r from-emerald-400 to-teal-400 transition-all duration-500" style="width:100%"></div></div>
+          </div>
+        </div>
+
+        <!-- OPPONENT CASTLE -->
+        <div id="castle-opp-card" class="relative p-3.5 rounded-2xl bg-slate-900/90 border-2 border-rose-400/60 space-y-2">
+          <div class="flex items-center gap-2">
+            <span id="btl-opp-av" class="w-10 h-10 rounded-xl flex items-center justify-center text-2xl shrink-0 border">🤖</span>
+            <div class="min-w-0 flex-1">
+              <div id="btl-opp-name" class="font-black text-xs sm:text-sm text-white truncate">Rakip</div>
+              <div id="btl-opp-sub" class="text-[11px] font-bold text-rose-200 truncate">Savunuyor</div>
+            </div>
+          </div>
+          <div class="space-y-1">
+            <div class="flex justify-between text-[10px] font-black text-rose-200"><span>🏯 Rakip Kale</span><span id="btl-opp-hp-txt">100 HP</span></div>
+            <div class="w-full h-2.5 bg-slate-800 rounded-full overflow-hidden"><div id="btl-opp-hp-bar" class="h-full bg-gradient-to-r from-rose-500 to-orange-400 transition-all duration-500" style="width:100%"></div></div>
+          </div>
+          <div id="btl-dmg-float" class="hidden absolute top-2 right-3 text-base sm:text-lg font-black text-amber-300 pointer-events-none"></div>
+        </div>
+      </div>
+
+      <!-- BATTLE HUD BAR -->
+      <div class="flex flex-wrap items-center justify-between gap-2 bg-white/10 rounded-2xl px-4 py-2.5 border border-white/15">
+        <div class="flex items-center gap-2">
+          <span id="btl-qnum" class="px-2.5 py-1 rounded-xl bg-teal-600 text-white font-black text-xs">Soru 1/7</span>
+          <span id="btl-tag" class="px-2.5 py-1 rounded-xl bg-white/10 text-teal-200 font-extrabold text-[11px]">DKAB</span>
+          <span id="btl-streak" class="hidden px-2.5 py-1 rounded-xl bg-orange-500/30 border border-orange-400 text-orange-200 font-black text-xs">🔥 Seri: 0</span>
+        </div>
+        <div class="flex items-center gap-2">
+          <button id="btl-jk-50" type="button" class="px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-35 text-white font-black text-xs">✂️ %50</button>
+          <button id="btl-jk-shield" type="button" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white font-black text-xs">🛡️ Kalkan</button>
+          <span class="px-3 py-1 rounded-xl bg-rose-600 text-white font-black text-sm">⏱ <span id="btl-timer">15</span></span>
+        </div>
+      </div>
+
+      <!-- QUESTION CARD -->
+      <div class="bg-white text-slate-900 rounded-3xl p-5 sm:p-7 shadow-2xl space-y-4">
+        <h2 id="btl-stem" class="text-lg sm:text-2xl font-black leading-snug text-center text-slate-900"></h2>
+        <div id="btl-opts" class="grid grid-cols-1 sm:grid-cols-2 gap-3"></div>
+        <div id="btl-feedback" class="hidden p-3.5 rounded-2xl text-center font-black text-sm"></div>
+      </div>
+    </section>
+
+    <!-- VIEW 3: BATTLE RESULT -->
+    <section id="v-result" class="hidden space-y-5 animate-pop">
+      <div class="bg-white/10 border-2 border-amber-400/50 rounded-3xl p-6 text-center space-y-4 shadow-2xl">
+        <div id="res-icon" class="text-5xl">🏆</div>
+        <h2 id="res-title" class="text-2xl sm:text-3xl font-black text-amber-300">Maç Tamamlandı!</h2>
+        <p id="res-subtitle" class="text-sm text-slate-200 font-bold"></p>
+
+        <div id="res-score-board" class="grid grid-cols-2 gap-3 max-w-lg mx-auto"></div>
+        <div id="res-cup-banner" class="hidden inline-block px-4 py-2 rounded-2xl bg-amber-400/20 border border-amber-400 text-amber-200 font-black text-sm"></div>
+
+        <div class="flex flex-wrap justify-center gap-2.5 pt-2">
+          <button id="btn-res-review" type="button" class="px-5 py-3 rounded-2xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-black text-sm shadow">📋 Soruları İncele</button>
+          <button id="btn-res-arena" type="button" class="px-5 py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow">⚔️ Arenaya Dön</button>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <!-- AVATAR & FRAME PICKER MODAL -->
+  <div id="avatar-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+    <div class="bg-slate-900 border border-white/15 rounded-3xl max-w-lg w-full max-h-[88vh] flex flex-col shadow-2xl overflow-hidden animate-pop">
+      <div class="px-5 py-4 bg-slate-800/90 border-b border-white/10 flex items-center justify-between">
+        <h3 class="font-black text-base sm:text-lg text-amber-300">🎭 Avatarını ve Çerçeveni Seç</h3>
+        <button id="btn-av-close" type="button" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white font-black">✕</button>
+      </div>
+      <div class="p-5 overflow-y-auto space-y-4">
+        <div>
+          <div class="text-xs font-black text-teal-300 mb-2">Karakterini Seç (30 Farklı Avatar):</div>
+          <div id="av-grid" class="grid grid-cols-6 gap-2"></div>
+        </div>
+        <div>
+          <div class="text-xs font-black text-teal-300 mb-2">Çerçeve Rengi:</div>
+          <div id="frame-grid" class="grid grid-cols-4 gap-2"></div>
+        </div>
+        <button id="btn-av-save" type="button" class="w-full py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow">💾 Avatarımı Kaydet</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- DUEL QUESTION COMPARISON MODAL -->
+  <div id="compare-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-3 sm:p-5">
+    <div class="bg-slate-900 border border-white/15 rounded-3xl max-w-2xl w-full max-h-[88vh] flex flex-col shadow-2xl overflow-hidden animate-pop">
+      <div class="px-5 py-4 bg-slate-800/90 border-b border-white/10 flex items-center justify-between gap-2">
+        <h3 id="cmp-title" class="font-black text-base sm:text-lg text-amber-300 truncate">Maç Detayı</h3>
+        <button id="btn-cmp-close" type="button" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white font-black shrink-0">✕</button>
+      </div>
+      <div id="cmp-body" class="p-5 overflow-y-auto space-y-3 flex-1"></div>
+    </div>
+  </div>
+
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
+    import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
+
+    const FIREBASE_CONFIG = window.DKAB_FIREBASE_CONFIG || {};
+    const app = initializeApp(FIREBASE_CONFIG);
+    const auth = getAuth(app);
+    const db = getFirestore(app);
+    const $ = (id) => document.getElementById(id);
+
+    const AVATARS = [
+      "🦖","🥷","👽","🤖","🦝","🐙","🤠","🧙‍♂️","🐧","🦈",
+      "🐸","👻","🦸","🐉","🦥","🦩","🦉","🦊","🐼","🦄",
+      "🦁","🐯","🐵","🐝","🦋","🐢","🦕","👾","🕵️","🧑‍🚀"
+    ];
+
+    const FRAMES = [
+      { id: "gold", label: "Altın", cls: "bg-amber-400/20 border-amber-400" },
+      { id: "emerald", label: "Zümrüt", cls: "bg-emerald-500/20 border-emerald-400" },
+      { id: "ocean", label: "Okyanus", cls: "bg-sky-500/20 border-sky-400" },
+      { id: "purple", label: "Mor Alev", cls: "bg-purple-500/20 border-purple-400" },
+      { id: "ruby", label: "Yakut", cls: "bg-rose-500/20 border-rose-400" },
+      { id: "teal", label: "Turkuaz", cls: "bg-teal-500/20 border-teal-400" },
+      { id: "indigo", label: "Gece", cls: "bg-indigo-500/20 border-indigo-400" },
+      { id: "sunset", label: "Gün Batımı", cls: "bg-orange-500/20 border-orange-400" }
+    ];
+
+    const RANKS = [
+      { min: 0, title: "🌱 Çırak" },
+      { min: 50, title: "🧭 Kâşif" },
+      { min: 150, title: "📜 Bilge" },
+      { min: 300, title: "⚔️ Akıncı" },
+      { min: 500, title: "🛡️ Kale Muhafızı" },
+      { min: 800, title: "👑 Bilgi Sultanı" }
+    ];
+
+    function getRankInfo(cups) {
+      const c = Number(cups || 0);
+      let cur = RANKS[0], next = RANKS[1];
+      for (let i = 0; i < RANKS.length; i++) {
+        if (c >= RANKS[i].min) {
+          cur = RANKS[i];
+          next = RANKS[i + 1] || null;
+        }
+      }
+      const pct = next ? Math.min(100, Math.round(((c - cur.min) / (next.min - cur.min)) * 100)) : 100;
+      const nextTxt = next ? `Sonraki rütbe (${next.title}): ${next.min - c} kupa kaldı` : "En yüksek rütbedesin! 👑";
+      return { title: cur.title, pct, nextTxt };
+    }
+
+    function getFrameCls(frameId) {
+      return (FRAMES.find((f) => f.id === frameId) || FRAMES[0]).cls;
+    }
+
+    function getGrade(classId) {
+      const m = String(classId || "").match(/^(\d+)/);
+      return m ? Number(m[1]) : 5;
+    }
+
+    function escapeHtml(s) {
+      return String(s ?? "").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;").replace(/"/g,"&quot;");
+    }
+
+    function todayKey() {
+      const d = new Date();
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    }
+
+    function fmtShortDate(ms) {
+      if (!ms) return "";
+      try { return new Date(ms).toLocaleString("tr-TR", { day: "2-digit", month: "short", hour: "2-digit", minute: "2-digit" }); }
+      catch { return ""; }
+    }
+
+    let toastTimer = null;
+    function showToast(msg, isErr = false) {
+      const el = $("duel-toast");
+      el.textContent = msg;
+      el.className = `fixed bottom-5 right-5 z-50 max-w-xs px-4 py-3 rounded-2xl shadow-2xl font-extrabold text-xs sm:text-sm text-white border border-white/20 ${isErr ? "bg-rose-700" : "bg-teal-700"}`;
+      el.classList.remove("hidden");
+      clearTimeout(toastTimer);
+      toastTimer = setTimeout(() => el.classList.add("hidden"), 3200);
+    }
+
+    // Web Audio SFX
+    let sfxEnabled = true;
+    let audioCtx = null;
+    function playSfx(type) {
+      if (!sfxEnabled) return;
+      try {
+        if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        if (audioCtx.state === "suspended") audioCtx.resume().catch(() => {});
+        const now = audioCtx.currentTime;
+        const osc = audioCtx.createOscillator();
+        const g = audioCtx.createGain();
+        osc.connect(g); g.connect(audioCtx.destination);
+        if (type === "hit") {
+          osc.type = "triangle";
+          osc.frequency.setValueAtTime(520, now);
+          osc.frequency.setValueAtTime(700, now + 0.08);
+          osc.frequency.setValueAtTime(880, now + 0.16);
+          g.gain.setValueAtTime(0.18, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
+          osc.start(now); osc.stop(now + 0.34);
+        } else if (type === "fireball") {
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(300, now);
+          osc.frequency.exponentialRampToValueAtTime(980, now + 0.25);
+          g.gain.setValueAtTime(0.2, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
+          osc.start(now); osc.stop(now + 0.38);
+        } else if (type === "miss") {
+          osc.type = "sawtooth";
+          osc.frequency.setValueAtTime(220, now);
+          osc.frequency.linearRampToValueAtTime(130, now + 0.26);
+          g.gain.setValueAtTime(0.15, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.28);
+          osc.start(now); osc.stop(now + 0.28);
+        } else if (type === "tick") {
+          osc.type = "square";
+          osc.frequency.setValueAtTime(880, now);
+          g.gain.setValueAtTime(0.06, now);
+          g.gain.exponentialRampToValueAtTime(0.001, now + 0.05);
+          osc.start(now); osc.stop(now + 0.05);
+        } else if (type === "win") {
+          [523, 659, 784, 1046].forEach((f, i) => {
+            const o = audioCtx.createOscillator();
+            const ga = audioCtx.createGain();
+            o.type = "triangle"; o.frequency.setValueAtTime(f, now + i * 0.1);
+            ga.gain.setValueAtTime(0.18, now + i * 0.1);
+            ga.gain.exponentialRampToValueAtTime(0.001, now + i * 0.1 + 0.4);
+            o.connect(ga); ga.connect(audioCtx.destination);
+            o.start(now + i * 0.1); o.stop(now + i * 0.1 + 0.4);
+          });
+        }
+      } catch {}
+    }
+
+    $("btn-duel-sfx").addEventListener("click", () => {
+      sfxEnabled = !sfxEnabled;
+      $("btn-duel-sfx").textContent = sfxEnabled ? "🔊 Ses" : "🔇 Sessiz";
+    });
+
+    // App State
+    let student = null;
+    let myProfile = null;
+    let allProfiles = [];
+    let myDuels = [];
+    let questionPool = [];
+    let duelSettings = { enabledGrades: [4, 5, 6], questionsPerMatch: 7, timePerQuestion: 15, dailyBotCupLimit: 3 };
+
+    let currentView = "v-loading";
+    let arenaTab = "challenge"; // challenge | pending | leaders | history
+    let oppClassFilter = "ALL";
+    let oppSearch = "";
+    let selectedSubject = "ALL";
+    let leaderClassFilter = "ALL";
+    let duelFwdView = null;
+
+    // Active Battle State
+    let battle = null;
+    let battleTimerInt = null;
+    let lastResultDuel = null;
+    let draftAvatar = "🦖";
+    let draftFrame = "gold";
+
+    function showView(id) {
+      currentView = id;
+      ["v-loading", "v-arena", "v-battle", "v-result"].forEach((v) => $(v).classList.toggle("hidden", v !== id));
+      if (id === "v-battle") {
+        try { history.pushState({ duelBattle: true }, ""); } catch {}
+      }
+      $("btn-duel-fwd").disabled = !duelFwdView || duelFwdView === currentView;
+    }
+
+    function handleDuelBack() {
+      if (!$("avatar-modal").classList.contains("hidden")) { $("avatar-modal").classList.add("hidden"); return; }
+      if (!$("compare-modal").classList.contains("hidden")) { $("compare-modal").classList.add("hidden"); return; }
+      if (currentView === "v-battle" && battle) {
+        const ok = confirm("Düello devam ediyor! Çıkarsan kaldığın yer kaydedilir ama süre işler. Çıkmak istiyor musun?");
+        if (!ok) {
+          try { history.pushState({ duelBattle: true }, ""); } catch {}
+          return;
+        }
+        clearInterval(battleTimerInt); battleTimerInt = null;
+        saveBattleDraft();
+        battle = null;
+        showView("v-arena");
+        renderArena();
+        return;
+      }
+      if (currentView === "v-result") {
+        duelFwdView = "v-result";
+        showView("v-arena");
+        renderArena();
+        return;
+      }
+      window.location.href = "index.html";
+    }
+
+    $("btn-duel-back").addEventListener("click", handleDuelBack);
+    $("btn-duel-fwd").addEventListener("click", () => {
+      if (duelFwdView === "v-result" && lastResultDuel) {
+        showView("v-result");
+        duelFwdView = null;
+        $("btn-duel-fwd").disabled = true;
+      }
+    });
+    $("btn-duel-panel").addEventListener("click", (e) => {
+      if (currentView === "v-battle" && battle) {
+        if (!confirm("Düello devam ediyor! Ana Panele dönmek istiyor musun?")) e.preventDefault();
+        else saveBattleDraft();
+      }
+    });
+
+    try { history.pushState({ duelBase: true }, ""); } catch {}
+    window.addEventListener("popstate", () => {
+      if (!$("avatar-modal").classList.contains("hidden")) { $("avatar-modal").classList.add("hidden"); try { history.pushState({ duelBase: true }, ""); } catch {} return; }
+      if (!$("compare-modal").classList.contains("hidden")) { $("compare-modal").classList.add("hidden"); try { history.pushState({ duelBase: true }, ""); } catch {} return; }
+      if (currentView === "v-battle" || currentView === "v-result") { handleDuelBack(); return; }
+      window.location.href = "index.html";
+    });
+    window.addEventListener("beforeunload", (e) => {
+      if (currentView === "v-battle" && battle) {
+        saveBattleDraft();
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    });
+
+    // Seen question IDs tracker (so kids don't get repeats until they see the whole pool)
+    function getSeenQKey() { return student ? `dkab_duel_seen_${student.uid}_${getGrade(student.classId)}` : null; }
+    function loadSeenQIds() {
+      const k = getSeenQKey();
+      if (!k) return [];
+      try { return JSON.parse(localStorage.getItem(k) || "[]"); } catch { return []; }
+    }
+    function markQuestionsSeen(ids) {
+      const k = getSeenQKey();
+      if (!k) return;
+      const set = new Set(loadSeenQIds());
+      ids.forEach((id) => set.add(id));
+      try { localStorage.setItem(k, JSON.stringify([...set])); } catch {}
+    }
+
+    function drawQuestionsForMatch(grade, subject, count) {
+      let pool = questionPool.filter((q) => Number(q.sinif || 5) === Number(grade));
+      if (subject && subject !== "ALL") {
+        pool = pool.filter((q) => q.ders === subject);
+      }
+      if (!pool.length) return [];
+
+      const seenSet = new Set(loadSeenQIds());
+      let unseen = pool.filter((q) => !seenSet.has(q.id));
+      const shuffle = (arr) => [...arr].sort(() => Math.random() - 0.5);
+
+      let picked = [];
+      if (unseen.length >= count) {
+        picked = shuffle(unseen).slice(0, count);
+      } else {
+        picked = shuffle(unseen);
+        const rest = shuffle(pool.filter((q) => !picked.some((p) => p.id === q.id)));
+        picked = [...picked, ...rest.slice(0, Math.max(0, count - picked.length))];
+        // Havuz tamamlandıysa görülenler listesini sıfırla
+        try { localStorage.removeItem(getSeenQKey()); } catch {}
+      }
+      markQuestionsSeen(picked.map((q) => q.id));
+      return picked.map((q) => ({
+        id: q.id,
+        ders: q.ders || "DKAB",
+        konu: q.konu || "",
+        q: q.q,
+        o: { A: q.o.A, B: q.o.B, C: q.o.C, D: q.o.D },
+        a: q.a
+      }));
+    }
+
+    // Daily anti-farming counters (stored locally + checked cleanly)
+    function getDailyCounterKey(tag) { return student ? `dkab_duel_cap_${student.uid}_${todayKey()}_${tag}` : ""; }
+    function getDailyCount(tag) {
+      try { return Number(localStorage.getItem(getDailyCounterKey(tag)) || 0); } catch { return 0; }
+    }
+    function incDailyCount(tag) {
+      try { localStorage.setItem(getDailyCounterKey(tag), String(getDailyCount(tag) + 1)); } catch {}
+    }
+
+    // Battle draft auto-save/resume
+    function getBattleDraftKey() { return student ? `dkab_duel_draft_${student.uid}` : null; }
+    function saveBattleDraft() {
+      const k = getBattleDraftKey();
+      if (!k || !battle) return;
+      try {
+        localStorage.setItem(k, JSON.stringify({ ...battle, savedAt: Date.now() }));
+      } catch {}
+    }
+    function clearBattleDraft() {
+      const k = getBattleDraftKey();
+      if (!k) return;
+      try { localStorage.removeItem(k); } catch {}
+    }
+
+    // INIT
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        $("v-loading-msg").innerHTML = `Önce öğrenci ekranından giriş yapmalısın.<br><a href="index.html" class="inline-block mt-3 px-4 py-2 rounded-xl bg-amber-400 text-slate-950 font-black text-xs">Giriş Ekranına Git →</a>`;
+        return;
+      }
+      try {
+        const stuSnap = await getDoc(doc(db, "students", user.uid));
+        if (!stuSnap.exists() || stuSnap.data().active === false) {
+          $("v-loading-msg").textContent = "Öğrenci kaydı bulunamadı.";
+          return;
+        }
+        student = { uid: user.uid, ...stuSnap.data() };
+        const myGrade = getGrade(student.classId);
+        $("hdr-duel-stu").textContent = `${student.fullName} • ${student.classId}`;
+
+        // 1. Load question pool JSON + duelSettings in parallel
+        const [poolRes, cfgSnap] = await Promise.all([
+          fetch("soru-havuzu.json?v=20261225").then((r) => r.ok ? r.json() : { questions: [] }).catch(() => ({ questions: [] })),
+          getDoc(doc(db, "duelSettings", "config")).catch(() => ({ exists: () => false }))
+        ]);
+
+        questionPool = Array.isArray(poolRes?.questions) ? poolRes.questions : [];
+        if (cfgSnap.exists()) {
+          duelSettings = { ...duelSettings, ...cfgSnap.data() };
+        }
+
+        if (Array.isArray(duelSettings.enabledGrades) && !duelSettings.enabledGrades.includes(myGrade)) {
+          $("v-loading-msg").innerHTML = `<div class="text-4xl mb-2">🏰</div><div><strong>${myGrade}. Sınıflar</strong> için Bilgi Kalesi henüz açılmadı. Öğretmenin açtığında burada görünecek!</div><a href="index.html" class="inline-block mt-4 px-5 py-2.5 rounded-xl bg-amber-400 text-slate-950 font-black text-xs">← Ana Panele Dön</a>`;
+          return;
+        }
+
+        // 2. Ensure own duelProfile exists
+        const profRef = doc(db, "duelProfiles", student.uid);
+        const profSnap = await getDoc(profRef).catch(() => ({ exists: () => false }));
+        if (profSnap.exists()) {
+          myProfile = { uid: student.uid, ...profSnap.data() };
+          if (myProfile.fullName !== student.fullName || myProfile.classId !== student.classId || myProfile.grade !== myGrade) {
+            await setDoc(profRef, { fullName: student.fullName, classId: student.classId, grade: myGrade, updatedAt: Date.now() }, { merge: true });
+            myProfile.fullName = student.fullName; myProfile.classId = student.classId; myProfile.grade = myGrade;
+          }
+        } else {
+          myProfile = {
+            uid: student.uid,
+            fullName: student.fullName,
+            classId: student.classId,
+            grade: myGrade,
+            avatar: AVATARS[Math.floor(Math.random() * AVATARS.length)],
+            frame: FRAMES[Math.floor(Math.random() * FRAMES.length)].id,
+            cups: 0, wins: 0, draws: 0, losses: 0, matchesPlayed: 0, streak: 0, bestStreak: 0,
+            updatedAt: Date.now()
+          };
+          await setDoc(profRef, myProfile, { merge: true });
+        }
+
+        await refreshArenaData();
+        showView("v-arena");
+        renderArena();
+      } catch (err) {
+        console.error(err);
+        $("v-loading-msg").innerHTML = `Bağlantı veya yetki hatası: ${escapeHtml(err.message)}<br><span class="text-xs text-slate-400">Öğretmeninin Firestore kurallarını güncellediğinden emin ol.</span>`;
+      }
+    });
+
+    async function refreshArenaData() {
+      const myGrade = getGrade(student.classId);
+      const [profSnaps, chalSnaps, oppSnaps] = await Promise.all([
+        getDocs(query(collection(db, "duelProfiles"), where("grade", "==", myGrade))).catch(() => ({ docs: [] })),
+        getDocs(query(collection(db, "duels"), where("challengerUid", "==", student.uid))).catch(() => ({ docs: [] })),
+        getDocs(query(collection(db, "duels"), where("opponentUid", "==", student.uid))).catch(() => ({ docs: [] }))
+      ]);
+
+      allProfiles = profSnaps.docs.map((d) => ({ uid: d.id, ...d.data() }))
+        .sort((a, b) => (b.cups || 0) - (a.cups || 0) || (a.fullName || "").localeCompare(b.fullName || "", "tr"));
+
+      const meFresh = allProfiles.find((p) => p.uid === student.uid);
+      if (meFresh) myProfile = meFresh;
+
+      const map = new Map();
+      [...chalSnaps.docs, ...oppSnaps.docs].forEach((d) => map.set(d.id, { id: d.id, ...d.data() }));
+      myDuels = [...map.values()].sort((a, b) => (b.updatedAt || b.createdAt || 0) - (a.updatedAt || a.createdAt || 0));
+
+      // Auto-expire pending duels older than 48h
+      const now = Date.now();
+      for (const d of myDuels) {
+        if (d.status === "pending" && d.createdAt && (now - d.createdAt) > 48 * 60 * 60 * 1000) {
+          d.status = "expired";
+          updateDoc(doc(db, "duels", d.id), { status: "expired", updatedAt: now }).catch(() => {});
+        }
+      }
+    }
+
+    function renderArena() {
+      if (!myProfile) return;
+      const rk = getRankInfo(myProfile.cups || 0);
+      $("me-avatar").textContent = myProfile.avatar || "🦖";
+      $("btn-open-avatar").className = `relative w-16 h-16 sm:w-18 sm:h-18 rounded-2xl flex items-center justify-center text-4xl shadow-lg border-2 shrink-0 hover:scale-105 transition ${getFrameCls(myProfile.frame)}`;
+      $("me-rank-badge").textContent = rk.title;
+      $("me-class-badge").textContent = myProfile.classId;
+      $("me-name").textContent = myProfile.fullName;
+      $("me-rank-bar").style.width = `${Math.max(6, rk.pct)}%`;
+      $("me-rank-next").textContent = rk.nextTxt;
+      $("me-cups").textContent = String(myProfile.cups || 0);
+      $("me-wins").textContent = String(myProfile.wins || 0);
+      $("me-matches").textContent = String(myProfile.matchesPlayed || 0);
+
+      const incomingCnt = myDuels.filter((d) => d.status === "pending" && d.opponentUid === student.uid).length;
+      const pBadge = $("tab-pending-badge");
+      pBadge.textContent = String(incomingCnt);
+      pBadge.classList.toggle("hidden", incomingCnt === 0);
+
+      document.querySelectorAll(".atab-btn").forEach((b) => {
+        const on = b.dataset.atab === arenaTab;
+        b.className = on
+          ? "atab-btn relative py-2.5 px-1.5 rounded-xl bg-amber-400 text-slate-950 font-black text-xs sm:text-sm transition"
+          : "atab-btn relative py-2.5 px-1.5 rounded-xl text-slate-200 hover:bg-white/10 font-extrabold text-xs sm:text-sm transition";
+      });
+
+      const body = $("arena-tab-body");
+      if (arenaTab === "pending") renderPendingTab(body);
+      else if (arenaTab === "leaders") renderLeadersTab(body);
+      else if (arenaTab === "history") renderHistoryTab(body);
+      else renderChallengeTab(body);
+    }
+
+    document.querySelectorAll(".atab-btn").forEach((b) => {
+      b.addEventListener("click", async () => {
+        arenaTab = b.dataset.atab;
+        renderArena();
+      });
+    });
+
+    function renderChallengeTab(body) {
+      const myGrade = getGrade(student.classId);
+      const gradePool = questionPool.filter((q) => Number(q.sinif || 5) === myGrade);
+      const subjects = [...new Set(gradePool.map((q) => q.ders).filter(Boolean))];
+      const others = allProfiles.filter((p) => p.uid !== student.uid);
+      const classes = [...new Set(others.map((p) => p.classId).filter(Boolean))].sort((a, b) => a.localeCompare(b, "tr", { numeric: true }));
+
+      const filteredOpps = others.filter((p) => {
+        if (oppClassFilter !== "ALL" && p.classId !== oppClassFilter) return false;
+        if (oppSearch && !p.fullName.toLocaleLowerCase("tr-TR").includes(oppSearch.toLocaleLowerCase("tr-TR"))) return false;
+        return true;
+      });
+
+      const botWinsToday = getDailyCount("bot_win");
+      const botCap = Number(duelSettings.dailyBotCupLimit ?? 3);
+
+      body.innerHTML = `
+        ${gradePool.length === 0 ? `
+          <div class="p-6 rounded-3xl bg-amber-500/15 border border-amber-400/50 text-center text-sm font-bold text-amber-200">
+            📦 ${myGrade}. Sınıf soru havuzu henüz yüklenmedi. Öğretmenin soruları eklediğinde düellolar başlayacak!
+          </div>
+        ` : `
+        <!-- SUBJECT SELECTOR -->
+        <div class="p-4 rounded-3xl bg-white/5 border border-white/10 space-y-2.5">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="text-xs font-black text-teal-300">📚 Soru Havuzu (${gradePool.length} soru • ${duelSettings.questionsPerMatch} soruluk maç)</span>
+            <span class="text-[11px] font-bold text-slate-400">⏱ ${duelSettings.timePerQuestion} sn / soru</span>
+          </div>
+          ${subjects.length > 1 ? `
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" data-subj="ALL" class="px-3 py-1.5 rounded-xl text-xs font-black ${selectedSubject === "ALL" ? "bg-teal-500 text-slate-950" : "bg-white/10 text-slate-200"}">🎲 Karışık (${subjects.join(" + ")})</button>
+            ${subjects.map((s) => `<button type="button" data-subj="${escapeHtml(s)}" class="px-3 py-1.5 rounded-xl text-xs font-black ${selectedSubject === s ? "bg-teal-500 text-slate-950" : "bg-white/10 text-slate-200"}">${s === "Siyer" ? "🕌" : "📖"} ${escapeHtml(s)}</button>`).join("")}
+          </div>` : ""}
+        </div>
+
+        <!-- BOT PRACTICE CARD -->
+        <div class="p-4 rounded-3xl bg-gradient-to-r from-indigo-600/30 to-teal-600/30 border-2 border-teal-400/50 flex flex-wrap items-center justify-between gap-3">
+          <div class="flex items-center gap-3">
+            <div class="w-12 h-12 rounded-2xl bg-slate-900/70 border border-teal-400/50 flex items-center justify-center text-2xl shrink-0">🤖</div>
+            <div>
+              <div class="font-black text-white text-sm sm:text-base">Bilge Bot'a Karşı Meydan Oku</div>
+              <div class="text-[11px] font-bold text-teal-200">
+                ${botWinsToday < botCap ? `Günde ${botCap} zafere +10 Kupa! (Bugün: ${botWinsToday}/${botCap})` : `Günlük bot kupa limitin doldu; ücretsiz antrenman yapabilirsin!`}
+              </div>
+            </div>
+          </div>
+          <button id="btn-play-bot" type="button" class="px-4 py-2.5 rounded-xl bg-teal-400 hover:bg-teal-300 text-slate-950 font-black text-xs sm:text-sm shadow">🤖 Hemen Oyna</button>
+        </div>
+
+        <!-- OPPONENT PICKER -->
+        <div class="p-4 sm:p-5 rounded-3xl bg-white/5 border border-white/10 space-y-3">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="font-black text-base text-white">⚔️ Bir Arkadaşına Meydan Oku (${others.length} Rakip)</h3>
+            <button id="btn-arena-refresh" type="button" class="px-2.5 py-1 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-black text-white">↻ Yenile</button>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-1.5">
+            <button type="button" data-opp-cls="ALL" class="px-3 py-1.5 rounded-xl text-xs font-black ${oppClassFilter === "ALL" ? "bg-amber-400 text-slate-950" : "bg-white/10 text-slate-200"}">Tümü (${others.length})</button>
+            ${classes.map((c) => {
+              const cnt = others.filter((p) => p.classId === c).length;
+              return `<button type="button" data-opp-cls="${escapeHtml(c)}" class="px-3 py-1.5 rounded-xl text-xs font-black ${oppClassFilter === c ? "bg-amber-400 text-slate-950" : "bg-white/10 text-slate-200"}">${escapeHtml(c)} (${cnt})</button>`;
+            }).join("")}
+          </div>
+
+          <input id="inp-opp-search" type="search" value="${escapeHtml(oppSearch)}" placeholder="Arkadaşının adını yaz..."
+            class="w-full px-3.5 py-2.5 rounded-xl bg-slate-900/80 border border-white/15 focus:border-amber-400 focus:outline-none text-xs sm:text-sm font-bold text-white" />
+
+          ${filteredOpps.length === 0 ? `
+            <div class="p-5 text-center text-xs font-bold text-slate-400">Bu filtrede rakip bulunamadı.</div>
+          ` : `
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 max-h-96 overflow-y-auto pr-1">
+            ${filteredOpps.map((p) => {
+              const hasPending = myDuels.some((d) => d.status === "pending" && ((d.challengerUid === student.uid && d.opponentUid === p.uid) || (d.challengerUid === p.uid && d.opponentUid === student.uid)));
+              const prk = getRankInfo(p.cups || 0);
+              return `
+                <div class="p-3 rounded-2xl bg-slate-900/70 border border-white/10 flex items-center justify-between gap-2.5">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-11 h-11 rounded-xl flex items-center justify-center text-2xl border shrink-0 ${getFrameCls(p.frame)}">${escapeHtml(p.avatar || "🦁")}</span>
+                    <div class="min-w-0">
+                      <div class="font-black text-white text-xs sm:text-sm truncate">${escapeHtml(p.fullName)}</div>
+                      <div class="text-[11px] font-bold text-slate-400">${escapeHtml(p.classId)} • ${prk.title} • 🏆 ${p.cups || 0}</div>
+                    </div>
+                  </div>
+                  ${hasPending
+                    ? `<span class="px-2.5 py-1.5 rounded-xl bg-amber-500/20 text-amber-300 text-[11px] font-black shrink-0">⏳ Bekliyor</span>`
+                    : `<button type="button" data-chal-uid="${escapeHtml(p.uid)}" class="px-3 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shrink-0 shadow">⚔️ Meydan Oku</button>`}
+                </div>`;
+            }).join("")}
+          </div>`}
+        </div>`}
+      `;
+
+      body.querySelectorAll("[data-subj]").forEach((b) => b.addEventListener("click", () => { selectedSubject = b.dataset.subj; renderChallengeTab(body); }));
+      body.querySelectorAll("[data-opp-cls]").forEach((b) => b.addEventListener("click", () => { oppClassFilter = b.dataset.oppCls; renderChallengeTab(body); }));
+      body.querySelector("#inp-opp-search")?.addEventListener("input", (e) => { oppSearch = e.target.value; renderChallengeTab(body); });
+      body.querySelector("#btn-arena-refresh")?.addEventListener("click", async () => { await refreshArenaData(); renderArena(); showToast("Liste güncellendi."); });
+      body.querySelector("#btn-play-bot")?.addEventListener("click", () => startNewBattle(null));
+      body.querySelectorAll("[data-chal-uid]").forEach((b) => b.addEventListener("click", () => {
+        const opp = allProfiles.find((x) => x.uid === b.dataset.chalUid);
+        if (opp) startNewBattle(opp);
+      }));
+    }
+
+    function renderPendingTab(body) {
+      const incoming = myDuels.filter((d) => d.status === "pending" && d.opponentUid === student.uid);
+      const outgoing = myDuels.filter((d) => d.status === "pending" && d.challengerUid === student.uid);
+
+      body.innerHTML = `
+        <div class="space-y-4">
+          <div class="p-4 sm:p-5 rounded-3xl bg-white/5 border border-amber-400/40 space-y-3">
+            <h3 class="font-black text-base text-amber-300">🛡️ Sana Gelen Meydan Okumalar (${incoming.length})</h3>
+            ${incoming.length === 0 ? `<div class="text-xs font-bold text-slate-400 py-3">Şu an seni bekleyen meydan okuma yok.</div>` : incoming.map((d) => `
+              <div class="p-4 rounded-2xl bg-slate-900/80 border border-amber-400/40 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-3 min-w-0">
+                  <span class="w-12 h-12 rounded-2xl flex items-center justify-center text-2xl border ${getFrameCls(d.challengerFrame)}">${escapeHtml(d.challengerAvatar || "🦁")}</span>
+                  <div class="min-w-0">
+                    <div class="font-black text-white text-sm sm:text-base truncate">${escapeHtml(d.challengerName)} <span class="text-xs text-teal-300">(${escapeHtml(d.challengerClass)})</span></div>
+                    <div class="text-[11px] font-bold text-slate-300">${(d.questions || []).length} Soru • ${escapeHtml(d.subject === "ALL" ? "Karışık" : d.subject)} • ${fmtShortDate(d.createdAt)}</div>
+                  </div>
+                </div>
+                <div class="flex items-center gap-2 shrink-0">
+                  <button type="button" data-defend-id="${escapeHtml(d.id)}" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs shadow">🛡️ Savunmaya Geç!</button>
+                  <button type="button" data-decline-id="${escapeHtml(d.id)}" class="px-3 py-2 rounded-xl bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 font-black text-xs">Reddet</button>
+                </div>
+              </div>`).join("")}
+          </div>
+
+          <div class="p-4 sm:p-5 rounded-3xl bg-white/5 border border-white/10 space-y-3">
+            <h3 class="font-black text-base text-slate-200">📤 Gönderdiğin Meydan Okumalar (${outgoing.length})</h3>
+            ${outgoing.length === 0 ? `<div class="text-xs font-bold text-slate-400 py-3">Bekleyen gönderilmiş meydan okuman yok.</div>` : outgoing.map((d) => `
+              <div class="p-3.5 rounded-2xl bg-slate-900/70 border border-white/10 flex flex-wrap items-center justify-between gap-3">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <span class="w-10 h-10 rounded-xl flex items-center justify-center text-xl border ${getFrameCls(d.opponentFrame)}">${escapeHtml(d.opponentAvatar || "🦁")}</span>
+                  <div class="min-w-0">
+                    <div class="font-black text-white text-xs sm:text-sm truncate">${escapeHtml(d.opponentName)} (${escapeHtml(d.opponentClass)})</div>
+                    <div class="text-[11px] font-bold text-amber-300">Senin Puanın: ${d.challengerScore || 0} • Rakip bekleniyor...</div>
+                  </div>
+                </div>
+                <button type="button" data-cancel-id="${escapeHtml(d.id)}" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-rose-500/30 text-slate-200 font-black text-xs">İptal Et</button>
+              </div>`).join("")}
+          </div>
+        </div>
+      `;
+
+      body.querySelectorAll("[data-defend-id]").forEach((b) => b.addEventListener("click", () => {
+        const d = myDuels.find((x) => x.id === b.dataset.defendId);
+        if (d) startDefenseBattle(d);
+      }));
+      body.querySelectorAll("[data-decline-id]").forEach((b) => b.addEventListener("click", async () => {
+        if (!confirm("Bu meydan okumayı reddetmek istiyor musun?")) return;
+        await updateDoc(doc(db, "duels", b.dataset.declineId), { status: "declined", updatedAt: Date.now() });
+        await refreshArenaData();
+        renderArena();
+        showToast("Meydan okuma reddedildi.");
+      }));
+      body.querySelectorAll("[data-cancel-id]").forEach((b) => b.addEventListener("click", async () => {
+        if (!confirm("Gönderdiğin meydan okumayı iptal etmek istiyor musun?")) return;
+        await deleteDoc(doc(db, "duels", b.dataset.cancelId));
+        await refreshArenaData();
+        renderArena();
+        showToast("Meydan okuma iptal edildi.");
+      }));
+    }
+
+    function renderLeadersTab(body) {
+      const classes = [...new Set(allProfiles.map((p) => p.classId).filter(Boolean))].sort((a, b) => a.localeCompare(b, "tr", { numeric: true }));
+      const list = allProfiles.filter((p) => leaderClassFilter === "ALL" || p.classId === leaderClassFilter);
+      const top15 = list.slice(0, 15);
+      const myRankIdx = list.findIndex((p) => p.uid === student.uid);
+
+      body.innerHTML = `
+        <div class="p-4 sm:p-5 rounded-3xl bg-white/5 border border-white/10 space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="font-black text-base text-amber-300">🏆 Bilgi Kalesi Liderlik Tablosu</h3>
+              <p class="text-[11px] font-bold text-slate-400">Senin sıran: ${myRankIdx >= 0 ? `#${myRankIdx + 1}` : "-"} • İlk 15 gösterilir</p>
+            </div>
+            <div class="flex flex-wrap gap-1">
+              <button type="button" data-ld-cls="ALL" class="px-2.5 py-1 rounded-lg text-xs font-black ${leaderClassFilter === "ALL" ? "bg-amber-400 text-slate-950" : "bg-white/10 text-slate-200"}">Tümü</button>
+              ${classes.map((c) => `<button type="button" data-ld-cls="${escapeHtml(c)}" class="px-2.5 py-1 rounded-lg text-xs font-black ${leaderClassFilter === c ? "bg-amber-400 text-slate-950" : "bg-white/10 text-slate-200"}">${escapeHtml(c)}</button>`).join("")}
+            </div>
+          </div>
+
+          <div class="space-y-2">
+            ${top15.map((p, idx) => {
+              const isMe = p.uid === student.uid;
+              const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`;
+              const rk = getRankInfo(p.cups || 0);
+              return `
+                <div class="p-3 rounded-2xl border ${isMe ? "bg-amber-400/20 border-amber-400" : "bg-slate-900/70 border-white/10"} flex items-center justify-between gap-2">
+                  <div class="flex items-center gap-2.5 min-w-0">
+                    <span class="w-7 text-center font-black text-sm shrink-0">${medal}</span>
+                    <span class="w-10 h-10 rounded-xl flex items-center justify-center text-xl border shrink-0 ${getFrameCls(p.frame)}">${escapeHtml(p.avatar || "🦁")}</span>
+                    <div class="min-w-0">
+                      <div class="font-black text-white text-xs sm:text-sm truncate">${escapeHtml(p.fullName)} ${isMe ? "<span class='text-amber-300'>(Sen)</span>" : ""}</div>
+                      <div class="text-[11px] font-bold text-slate-400">${escapeHtml(p.classId)} • ${rk.title} • ${p.wins || 0} Zafer</div>
+                    </div>
+                  </div>
+                  <div class="text-right shrink-0">
+                    <div class="font-black text-amber-300 text-sm sm:text-base">🏆 ${p.cups || 0}</div>
+                  </div>
+                </div>`;
+            }).join("")}
+          </div>
+        </div>
+      `;
+
+      body.querySelectorAll("[data-ld-cls]").forEach((b) => b.addEventListener("click", () => { leaderClassFilter = b.dataset.ldCls; renderLeadersTab(body); }));
+    }
+
+    function renderHistoryTab(body) {
+      const done = myDuels.filter((d) => d.status === "completed");
+      body.innerHTML = `
+        <div class="p-4 sm:p-5 rounded-3xl bg-white/5 border border-white/10 space-y-3">
+          <h3 class="font-black text-base text-white">📜 Tamamlanan Maçlarım (${done.length})</h3>
+          ${done.length === 0 ? `<div class="text-xs font-bold text-slate-400 py-4 text-center">Henüz tamamlanmış bir düellon yok.</div>` : done.slice(0, 25).map((d) => {
+            const iAmChal = d.challengerUid === student.uid;
+            const mySc = iAmChal ? (d.challengerScore || 0) : (d.opponentScore || 0);
+            const oppSc = iAmChal ? (d.opponentScore || 0) : (d.challengerScore || 0);
+            const oppName = iAmChal ? d.opponentName : d.challengerName;
+            const oppAv = iAmChal ? d.opponentAvatar : d.challengerAvatar;
+            const won = d.winnerUid === student.uid;
+            const draw = d.winnerUid === "DRAW";
+            const badge = won
+              ? `<span class="px-2.5 py-0.5 rounded-lg bg-emerald-500/20 text-emerald-300 text-[11px] font-black">🏆 Kazandın</span>`
+              : draw
+                ? `<span class="px-2.5 py-0.5 rounded-lg bg-amber-500/20 text-amber-300 text-[11px] font-black">🤝 Berabere</span>`
+                : `<span class="px-2.5 py-0.5 rounded-lg bg-rose-500/20 text-rose-300 text-[11px] font-black">🛡️ Savundun</span>`;
+            return `
+              <div class="p-3.5 rounded-2xl bg-slate-900/70 border border-white/10 flex flex-wrap items-center justify-between gap-2.5">
+                <div class="flex items-center gap-2.5 min-w-0">
+                  <span class="text-2xl">${escapeHtml(oppAv || "🦁")}</span>
+                  <div class="min-w-0">
+                    <div class="flex flex-wrap items-center gap-1.5">${badge}<span class="font-black text-white text-xs sm:text-sm truncate">vs ${escapeHtml(oppName)}</span></div>
+                    <div class="text-[11px] font-bold text-slate-400 mt-0.5">Skor: <strong class="text-amber-300">${mySc}</strong> - ${oppSc} • ${fmtShortDate(d.completedAt || d.updatedAt)}</div>
+                  </div>
+                </div>
+                <button type="button" data-cmp-id="${escapeHtml(d.id)}" class="px-3 py-1.5 rounded-xl bg-teal-600 hover:bg-teal-500 text-white font-black text-xs shrink-0">📋 İncele</button>
+              </div>`;
+          }).join("")}
+        </div>
+      `;
+
+      body.querySelectorAll("[data-cmp-id]").forEach((b) => b.addEventListener("click", () => {
+        const d = myDuels.find((x) => x.id === b.dataset.cmpId);
+        if (d) openCompareModal(d);
+      }));
+    }
+
+    // ========================================================================
+    // AVATAR PICKER MODAL
+    // ========================================================================
+    function renderAvatarModal() {
+      $("av-grid").innerHTML = AVATARS.map((av) => `
+        <button type="button" data-pick-av="${av}" class="h-12 rounded-2xl text-2xl flex items-center justify-center border-2 transition ${av === draftAvatar ? "bg-amber-400/25 border-amber-400 scale-105" : "bg-white/5 border-white/10 hover:bg-white/15"}">${av}</button>
+      `).join("");
+      $("frame-grid").innerHTML = FRAMES.map((fr) => `
+        <button type="button" data-pick-fr="${fr.id}" class="py-2 px-2 rounded-xl border-2 text-xs font-black text-white transition ${fr.cls} ${fr.id === draftFrame ? "ring-2 ring-white scale-105" : "opacity-70 hover:opacity-100"}">${fr.label}</button>
+      `).join("");
+      $("av-grid").querySelectorAll("[data-pick-av]").forEach((b) => b.addEventListener("click", () => { draftAvatar = b.dataset.pickAv; renderAvatarModal(); }));
+      $("frame-grid").querySelectorAll("[data-pick-fr]").forEach((b) => b.addEventListener("click", () => { draftFrame = b.dataset.pickFr; renderAvatarModal(); }));
+    }
+
+    $("btn-open-avatar").addEventListener("click", () => {
+      draftAvatar = myProfile?.avatar || "🦖";
+      draftFrame = myProfile?.frame || "gold";
+      renderAvatarModal();
+      $("avatar-modal").classList.remove("hidden");
+    });
+    $("btn-av-close").addEventListener("click", () => $("avatar-modal").classList.add("hidden"));
+    $("btn-av-save").addEventListener("click", async () => {
+      try {
+        await setDoc(doc(db, "duelProfiles", student.uid), { avatar: draftAvatar, frame: draftFrame, updatedAt: Date.now() }, { merge: true });
+        myProfile.avatar = draftAvatar;
+        myProfile.frame = draftFrame;
+        $("avatar-modal").classList.add("hidden");
+        renderArena();
+        showToast("Yeni avatarın kaydedildi! ✨");
+      } catch (err) { showToast("Kaydedilemedi: " + err.message, true); }
+    });
+
+    // ========================================================================
+    // BATTLE ENGINE (CHALLENGER, DEFENDER, OR BILGE BOT)
+    // ========================================================================
+    function startNewBattle(oppProfile) {
+      const myGrade = getGrade(student.classId);
+      const qCount = Number(duelSettings.questionsPerMatch || 7);
+      const qs = drawQuestionsForMatch(myGrade, selectedSubject, qCount);
+      if (!qs.length) {
+        showToast("Bu ders/sınıf için soru havuzu boş!", true);
+        return;
+      }
+
+      const isBot = !oppProfile;
+      battle = {
+        role: isBot ? "bot" : "challenger",
+        duelId: isBot ? `bot_${Date.now()}` : `duel_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+        subject: selectedSubject,
+        questions: qs,
+        timePerQuestion: Number(duelSettings.timePerQuestion || 15),
+        opponent: isBot
+          ? { uid: "BILGE_BOT", fullName: "Bilge Bot", classId: `${myGrade}. Sınıf`, avatar: "🤖", frame: "teal" }
+          : oppProfile,
+        existingDuel: null,
+        qIdx: 0,
+        score: 0,
+        correct: 0,
+        streak: 0,
+        myHp: 100,
+        oppHp: 100,
+        answers: [],
+        jokers: { fifty: true, shield: true },
+        activeShield: false,
+        eliminated: []
+      };
+      showView("v-battle");
+      renderBattleQuestion();
+    }
+
+    function startDefenseBattle(duelDoc) {
+      if (!duelDoc || !Array.isArray(duelDoc.questions) || !duelDoc.questions.length) {
+        showToast("Bu meydan okuma verisi eksik.", true);
+        return;
+      }
+      battle = {
+        role: "defender",
+        duelId: duelDoc.id,
+        subject: duelDoc.subject || "ALL",
+        questions: duelDoc.questions,
+        timePerQuestion: Number(duelDoc.timePerQuestion || duelSettings.timePerQuestion || 15),
+        opponent: {
+          uid: duelDoc.challengerUid,
+          fullName: duelDoc.challengerName,
+          classId: duelDoc.challengerClass,
+          avatar: duelDoc.challengerAvatar || "🦁",
+          frame: duelDoc.challengerFrame || "gold"
+        },
+        existingDuel: duelDoc,
+        qIdx: 0,
+        score: 0,
+        correct: 0,
+        streak: 0,
+        myHp: 100,
+        oppHp: 100,
+        answers: [],
+        jokers: { fifty: true, shield: true },
+        activeShield: false,
+        eliminated: []
+      };
+      showView("v-battle");
+      renderBattleQuestion();
+    }
+
+    function renderBattleQuestion() {
+      if (!battle) return;
+      if (battle.qIdx >= battle.questions.length) {
+        finishBattle();
+        return;
+      }
+      const q = battle.questions[battle.qIdx];
+      battle.activeShield = false;
+      battle.eliminated = [];
+      battle.qStartedAt = Date.now();
+      battle.answeredCur = false;
+
+      $("btl-me-av").textContent = myProfile.avatar || "🦖";
+      $("btl-me-av").className = `w-10 h-10 rounded-xl flex items-center justify-center text-2xl shrink-0 border ${getFrameCls(myProfile.frame)}`;
+      $("btl-me-name").textContent = myProfile.fullName;
+      $("btl-me-score").textContent = String(battle.score);
+      $("btl-me-hp-txt").textContent = `${battle.myHp} HP`;
+      $("btl-me-hp-bar").style.width = `${Math.max(0, battle.myHp)}%`;
+
+      $("btl-opp-av").textContent = battle.opponent.avatar || "🤖";
+      $("btl-opp-av").className = `w-10 h-10 rounded-xl flex items-center justify-center text-2xl shrink-0 border ${getFrameCls(battle.opponent.frame)}`;
+      $("btl-opp-name").textContent = battle.opponent.fullName;
+      $("btl-opp-sub").textContent = battle.role === "defender" ? `Hedef: ${battle.existingDuel.challengerScore} Puan` : battle.opponent.classId;
+      $("btl-opp-hp-txt").textContent = `${battle.oppHp} HP`;
+      $("btl-opp-hp-bar").style.width = `${Math.max(0, battle.oppHp)}%`;
+
+      $("btl-qnum").textContent = `Soru ${battle.qIdx + 1} / ${battle.questions.length}`;
+      $("btl-tag").textContent = q.konu ? `${q.ders} • ${q.konu}` : (q.ders || "DKAB");
+      $("btl-streak").classList.toggle("hidden", battle.streak < 1);
+      $("btl-streak").textContent = battle.streak >= 2 ? `🔥 Ateş Topu Hazır! (${battle.streak})` : `🔥 Seri: ${battle.streak}`;
+
+      $("btl-jk-50").disabled = !battle.jokers.fifty;
+      $("btl-jk-shield").disabled = !battle.jokers.shield;
+      $("btl-stem").textContent = q.q;
+      $("btl-feedback").classList.add("hidden");
+
+      renderBattleOptions(q, null);
+
+      if (battleTimerInt) clearInterval(battleTimerInt);
+      const limit = battle.timePerQuestion;
+      let lastTick = -1;
+      $("btl-timer").textContent = String(limit);
+      battleTimerInt = setInterval(() => {
+        if (!battle || battle.answeredCur) return;
+        const left = Math.max(0, limit - Math.floor((Date.now() - battle.qStartedAt) / 1000));
+        $("btl-timer").textContent = String(left);
+        if (left > 0 && left <= 5 && left !== lastTick) { lastTick = left; playSfx("tick"); }
+        if (left <= 0) {
+          clearInterval(battleTimerInt); battleTimerInt = null;
+          submitBattleAnswer(null);
+        }
+      }, 250);
+    }
+
+    function renderBattleOptions(q, chosenOpt) {
+      const colors = {
+        A: "bg-rose-500 hover:bg-rose-600 text-white border-rose-600",
+        B: "bg-sky-500 hover:bg-sky-600 text-white border-sky-600",
+        C: "bg-amber-500 hover:bg-amber-600 text-white border-amber-600",
+        D: "bg-emerald-500 hover:bg-emerald-600 text-white border-emerald-600"
+      };
+      const locked = battle.answeredCur;
+      $("btl-opts").innerHTML = ["A", "B", "C", "D"].map((l) => {
+        const isElim = battle.eliminated.includes(l);
+        let cls = colors[l];
+        if (locked) {
+          if (l === q.a) cls = "bg-emerald-600 text-white border-emerald-300 ring-4 ring-emerald-300";
+          else if (l === chosenOpt) cls = "bg-rose-700 text-white border-rose-300";
+          else cls = "bg-slate-200 text-slate-400 border-slate-200 opacity-45";
+        } else if (isElim) {
+          cls = "bg-slate-100 text-slate-300 border-slate-200 opacity-25 pointer-events-none";
+        }
+        return `
+          <button type="button" data-bopt="${l}" ${locked || isElim ? "disabled" : ""} class="opt-btn p-3.5 sm:p-4 rounded-2xl border-2 text-left font-extrabold text-sm sm:text-base flex items-center gap-3 shadow-md ${cls}">
+            <span class="w-8 h-8 rounded-xl bg-black/20 flex items-center justify-center font-black shrink-0">${l}</span>
+            <span>${escapeHtml(q.o[l])}</span>
+          </button>`;
+      }).join("");
+
+      if (!locked) {
+        $("btl-opts").querySelectorAll("[data-bopt]").forEach((btn) => {
+          btn.addEventListener("click", () => submitBattleAnswer(btn.dataset.bopt));
+        });
+      }
+    }
+
+    $("btl-jk-50").addEventListener("click", () => {
+      if (!battle || battle.answeredCur || !battle.jokers.fifty) return;
+      const q = battle.questions[battle.qIdx];
+      battle.eliminated = ["A", "B", "C", "D"].filter((l) => l !== q.a).sort(() => Math.random() - 0.5).slice(0, 2);
+      battle.jokers.fifty = false;
+      $("btl-jk-50").disabled = true;
+      renderBattleOptions(q, null);
+    });
+
+    $("btl-jk-shield").addEventListener("click", () => {
+      if (!battle || battle.answeredCur || !battle.jokers.shield) return;
+      battle.jokers.shield = false;
+      battle.activeShield = true;
+      $("btl-jk-shield").disabled = true;
+      showToast("🛡️ Seri Kalkanı aktif!");
+    });
+
+    function showCastleHit(isOpp, txt) {
+      const card = isOpp ? $("castle-opp-card") : $("castle-me-card");
+      card.classList.remove("animate-hit");
+      void card.offsetWidth;
+      card.classList.add("animate-hit");
+      if (isOpp) {
+        const fl = $("btl-dmg-float");
+        fl.textContent = txt;
+        fl.classList.remove("hidden", "dmg-pop");
+        void fl.offsetWidth;
+        fl.classList.add("dmg-pop");
+      }
+    }
+
+    function submitBattleAnswer(opt) {
+      if (!battle || battle.answeredCur) return;
+      battle.answeredCur = true;
+      if (battleTimerInt) { clearInterval(battleTimerInt); battleTimerInt = null; }
+
+      const q = battle.questions[battle.qIdx];
+      const elapsed = Math.min(battle.timePerQuestion, Math.max(0, (Date.now() - battle.qStartedAt) / 1000));
+      const remRatio = Math.max(0, (battle.timePerQuestion - elapsed) / battle.timePerQuestion);
+      const isCorrect = opt === q.a;
+
+      let earned = 0;
+      let fbText = "";
+      if (isCorrect) {
+        battle.streak++;
+        battle.correct++;
+        const speedPts = Math.round(remRatio * 500);
+        const isFireball = battle.streak >= 3;
+        earned = 1000 + speedPts + (isFireball ? 300 : 0);
+        battle.score += earned;
+        const dmg = 15 + Math.round(remRatio * 5) + (isFireball ? 5 : 0);
+        battle.oppHp = Math.max(0, battle.oppHp - dmg);
+        playSfx(isFireball ? "fireball" : "hit");
+        showCastleHit(true, isFireball ? `🔥 -${dmg} HP!` : `⚔️ -${dmg} HP`);
+        fbText = isFireball
+          ? `🔥 ATEŞ TOPU VURUŞU! +${earned} Puan (Rakip Kale -${dmg} HP)`
+          : `⚔️ TAM İSABET! +${earned} Puan (Rakip Kale -${dmg} HP)`;
+      } else {
+        playSfx("miss");
+        if (!battle.activeShield) battle.streak = 0;
+        battle.myHp = Math.max(0, battle.myHp - 15);
+        showCastleHit(false, "-15 HP");
+        fbText = opt
+          ? `❌ Yanlış! Doğru cevap: ${q.a} ${battle.activeShield ? "(🛡️ Kalkan serini korudu!)" : ""}`
+          : `⏰ Süre doldu! Doğru cevap: ${q.a}`;
+      }
+
+      battle.answers.push({ qId: q.id, opt: opt || null, isCorrect, earned });
+      $("btl-me-score").textContent = String(battle.score);
+      $("btl-me-hp-txt").textContent = `${battle.myHp} HP`;
+      $("btl-me-hp-bar").style.width = `${Math.max(0, battle.myHp)}%`;
+      $("btl-opp-hp-txt").textContent = `${battle.oppHp} HP`;
+      $("btl-opp-hp-bar").style.width = `${Math.max(0, battle.oppHp)}%`;
+
+      renderBattleOptions(q, opt);
+      const fb = $("btl-feedback");
+      fb.className = `p-3.5 rounded-2xl text-center font-black text-xs sm:text-sm ${isCorrect ? "bg-emerald-100 text-emerald-900" : "bg-rose-100 text-rose-900"}`;
+      fb.textContent = fbText;
+      fb.classList.remove("hidden");
+
+      saveBattleDraft();
+      setTimeout(() => {
+        if (!battle) return;
+        battle.qIdx++;
+        renderBattleQuestion();
+      }, 1350);
+    }
+
+    async function finishBattle() {
+      const b = battle;
+      battle = null;
+      clearBattleDraft();
+      if (battleTimerInt) { clearInterval(battleTimerInt); battleTimerInt = null; }
+
+      const now = Date.now();
+      const myGrade = getGrade(student.classId);
+
+      // CASE 1: BILGE BOT
+      if (b.role === "bot") {
+        // Bot simulates ~65% accuracy
+        const botAnswers = b.questions.map((q) => {
+          const ok = Math.random() < 0.65;
+          const earned = ok ? (1000 + Math.floor(Math.random() * 380)) : 0;
+          const wrongOpts = ["A", "B", "C", "D"].filter((l) => l !== q.a);
+          return { qId: q.id, opt: ok ? q.a : wrongOpts[Math.floor(Math.random() * 3)], isCorrect: ok, earned };
+        });
+        const botScore = botAnswers.reduce((s, a) => s + a.earned, 0);
+        const botCorrect = botAnswers.filter((a) => a.isCorrect).length;
+        const winnerUid = b.score > botScore ? student.uid : (botScore > b.score ? "BILGE_BOT" : (b.correct > botCorrect ? student.uid : (botCorrect > b.correct ? "BILGE_BOT" : "DRAW")));
+
+        let earnedCups = 0;
+        const botCap = Number(duelSettings.dailyBotCupLimit ?? 3);
+        if (winnerUid === student.uid && getDailyCount("bot_win") < botCap) {
+          earnedCups = 10;
+          incDailyCount("bot_win");
+          await setDoc(doc(db, "duelProfiles", student.uid), {
+            cups: Number(myProfile.cups || 0) + earnedCups,
+            wins: Number(myProfile.wins || 0) + 1,
+            matchesPlayed: Number(myProfile.matchesPlayed || 0) + 1,
+            updatedAt: now
+          }, { merge: true });
+        }
+
+        lastResultDuel = {
+          id: b.duelId,
+          isBot: true,
+          challengerUid: student.uid, challengerName: myProfile.fullName, challengerClass: myProfile.classId, challengerAvatar: myProfile.avatar, challengerFrame: myProfile.frame,
+          challengerScore: b.score, challengerCorrect: b.correct, challengerAnswers: b.answers,
+          opponentUid: "BILGE_BOT", opponentName: "Bilge Bot", opponentClass: `${myGrade}. Sınıf`, opponentAvatar: "🤖", opponentFrame: "teal",
+          opponentScore: botScore, opponentCorrect: botCorrect, opponentAnswers: botAnswers,
+          questions: b.questions, winnerUid, status: "completed", completedAt: now
+        };
+        renderBattleResult(lastResultDuel, earnedCups, false);
+        await refreshArenaData();
+        return;
+      }
+
+      // CASE 2: CHALLENGER FINISHED -> SAVE PENDING DUEL
+      if (b.role === "challenger") {
+        const duelPayload = {
+          grade: myGrade,
+          subject: b.subject,
+          timePerQuestion: b.timePerQuestion,
+          questions: b.questions,
+          challengerUid: student.uid,
+          challengerName: myProfile.fullName,
+          challengerClass: myProfile.classId,
+          challengerAvatar: myProfile.avatar || "🦖",
+          challengerFrame: myProfile.frame || "gold",
+          challengerScore: b.score,
+          challengerCorrect: b.correct,
+          challengerAnswers: b.answers,
+          opponentUid: b.opponent.uid,
+          opponentName: b.opponent.fullName,
+          opponentClass: b.opponent.classId,
+          opponentAvatar: b.opponent.avatar || "🦁",
+          opponentFrame: b.opponent.frame || "gold",
+          opponentScore: 0,
+          opponentCorrect: 0,
+          opponentAnswers: [],
+          status: "pending",
+          winnerUid: "",
+          createdAt: now,
+          updatedAt: now
+        };
+        try {
+          await setDoc(doc(db, "duels", b.duelId), duelPayload);
+        } catch (err) { showToast("Meydan okuma kaydedilemedi: " + err.message, true); }
+        lastResultDuel = { id: b.duelId, ...duelPayload };
+        renderBattleResult(lastResultDuel, 0, true);
+        await refreshArenaData();
+        return;
+      }
+
+      // CASE 3: DEFENDER FINISHED -> COMPLETE DUEL & AWARD CUPS TO BOTH
+      if (b.role === "defender") {
+        const ex = b.existingDuel;
+        const cScore = Number(ex.challengerScore || 0);
+        const cCorrect = Number(ex.challengerCorrect || 0);
+        const dScore = b.score;
+        const dCorrect = b.correct;
+
+        let winnerUid = "DRAW";
+        if (dScore > cScore) winnerUid = student.uid;
+        else if (cScore > dScore) winnerUid = ex.challengerUid;
+        else if (dCorrect > cCorrect) winnerUid = student.uid;
+        else if (cCorrect > dCorrect) winnerUid = ex.challengerUid;
+
+        // Same-opponent daily cap check (max 3 cup-earning matches/day)
+        const pairTag = `pair_${ex.challengerUid}`;
+        const withinCap = getDailyCount(pairTag) < 3;
+        if (withinCap) incDailyCount(pairTag);
+
+        const defCups = !withinCap ? 0 : (winnerUid === student.uid ? 25 : (winnerUid === "DRAW" ? 10 : 5));
+        const chalCups = !withinCap ? 0 : (winnerUid === ex.challengerUid ? 25 : (winnerUid === "DRAW" ? 10 : 5));
+
+        const updatedDuel = {
+          ...ex,
+          opponentScore: dScore,
+          opponentCorrect: dCorrect,
+          opponentAnswers: b.answers,
+          status: "completed",
+          winnerUid,
+          completedAt: now,
+          updatedAt: now,
+          cupsAwarded: { challenger: chalCups, opponent: defCups }
+        };
+
+        try {
+          await updateDoc(doc(db, "duels", b.duelId), {
+            opponentScore: dScore,
+            opponentCorrect: dCorrect,
+            opponentAnswers: b.answers,
+            status: "completed",
+            winnerUid,
+            completedAt: now,
+            updatedAt: now,
+            cupsAwarded: { challenger: chalCups, opponent: defCups }
+          });
+
+          // Update Defender (own) profile
+          await setDoc(doc(db, "duelProfiles", student.uid), {
+            cups: Number(myProfile.cups || 0) + defCups,
+            wins: Number(myProfile.wins || 0) + (winnerUid === student.uid ? 1 : 0),
+            draws: Number(myProfile.draws || 0) + (winnerUid === "DRAW" ? 1 : 0),
+            losses: Number(myProfile.losses || 0) + (winnerUid === ex.challengerUid ? 1 : 0),
+            matchesPlayed: Number(myProfile.matchesPlayed || 0) + 1,
+            updatedAt: now
+          }, { merge: true });
+
+          // Update Challenger profile as well
+          const chalRef = doc(db, "duelProfiles", ex.challengerUid);
+          const chalSnap = await getDoc(chalRef).catch(() => ({ exists: () => false }));
+          if (chalSnap.exists()) {
+            const cd = chalSnap.data();
+            await setDoc(chalRef, {
+              cups: Number(cd.cups || 0) + chalCups,
+              wins: Number(cd.wins || 0) + (winnerUid === ex.challengerUid ? 1 : 0),
+              draws: Number(cd.draws || 0) + (winnerUid === "DRAW" ? 1 : 0),
+              losses: Number(cd.losses || 0) + (winnerUid === student.uid ? 1 : 0),
+              matchesPlayed: Number(cd.matchesPlayed || 0) + 1,
+              updatedAt: now
+            }, { merge: true });
+          }
+        } catch (err) {
+          console.error("Duel finish update err:", err);
+        }
+
+        lastResultDuel = updatedDuel;
+        renderBattleResult(updatedDuel, defCups, false);
+        await refreshArenaData();
+      }
+    }
+
+    function renderBattleResult(d, earnedCups, isPendingSend) {
+      showView("v-result");
+      const iAmChal = d.challengerUid === student.uid;
+
+      if (isPendingSend) {
+        playSfx("win");
+        $("res-icon").textContent = "⚔️";
+        $("res-title").textContent = "Saldırın Gönderildi!";
+        $("res-subtitle").textContent = `${d.opponentName} savunmasını tamamladığında kazanan belli olacak ve kupaların hesabına eklenecek!`;
+        $("res-score-board").innerHTML = `
+          <div class="col-span-2 p-4 rounded-2xl bg-slate-900/80 border border-teal-400/50">
+            <div class="text-xs font-black text-teal-300">Senin Saldırı Skorun</div>
+            <div class="text-3xl font-black text-amber-300 mt-1">${d.challengerScore} Puan</div>
+            <div class="text-xs font-bold text-slate-300 mt-1">✓ ${d.challengerCorrect} / ${(d.questions || []).length} Doğru</div>
+          </div>`;
+        $("res-cup-banner").classList.add("hidden");
+        return;
+      }
+
+      const won = d.winnerUid === student.uid;
+      const draw = d.winnerUid === "DRAW";
+      if (won) playSfx("win");
+
+      $("res-icon").textContent = won ? "🏆" : draw ? "🤝" : "🛡️";
+      $("res-title").textContent = won ? "ZAFER SENİN! KALE FETHEDİLDİ!" : draw ? "BERABERE! BÜYÜK MÜCADELE!" : "GÜZEL MÜCADELE!";
+      $("res-subtitle").textContent = won
+        ? "Harika bir performans sergiledin!"
+        : draw
+          ? "İkiniz de kalenizi çok iyi savundunuz!"
+          : "Pes etmek yok, bir sonraki düelloda rövanşı alabilirsin!";
+
+      const myName = iAmChal ? d.challengerName : d.opponentName;
+      const myAv = iAmChal ? d.challengerAvatar : d.opponentAvatar;
+      const mySc = iAmChal ? d.challengerScore : d.opponentScore;
+      const myCor = iAmChal ? d.challengerCorrect : d.opponentCorrect;
+      const oppName = iAmChal ? d.opponentName : d.challengerName;
+      const oppAv = iAmChal ? d.opponentAvatar : d.challengerAvatar;
+      const oppSc = iAmChal ? d.opponentScore : d.challengerScore;
+      const oppCor = iAmChal ? d.opponentCorrect : d.challengerCorrect;
+
+      $("res-score-board").innerHTML = `
+        <div class="p-4 rounded-2xl bg-slate-900/80 border-2 ${won ? "border-emerald-400" : "border-white/15"} space-y-1">
+          <div class="text-3xl">${escapeHtml(myAv || "🦖")}</div>
+          <div class="font-black text-xs text-white truncate">${escapeHtml(myName)} (Sen)</div>
+          <div class="text-2xl font-black text-amber-300">${mySc}</div>
+          <div class="text-[11px] font-bold text-emerald-300">✓ ${myCor} Doğru</div>
+        </div>
+        <div class="p-4 rounded-2xl bg-slate-900/80 border-2 ${!won && !draw ? "border-rose-400" : "border-white/15"} space-y-1">
+          <div class="text-3xl">${escapeHtml(oppAv || "🤖")}</div>
+          <div class="font-black text-xs text-white truncate">${escapeHtml(oppName)}</div>
+          <div class="text-2xl font-black text-amber-300">${oppSc}</div>
+          <div class="text-[11px] font-bold text-teal-300">✓ ${oppCor} Doğru</div>
+        </div>`;
+
+      const cupEl = $("res-cup-banner");
+      if (earnedCups > 0) {
+        cupEl.textContent = `🏆 +${earnedCups} Kupa Kazandın!`;
+        cupEl.classList.remove("hidden");
+      } else {
+        cupEl.classList.add("hidden");
+      }
+    }
+
+    $("btn-res-arena").addEventListener("click", () => {
+      duelFwdView = null;
+      showView("v-arena");
+      renderArena();
+    });
+    $("btn-res-review").addEventListener("click", () => {
+      if (lastResultDuel) openCompareModal(lastResultDuel);
+    });
+
+    function openCompareModal(d) {
+      const iAmChal = d.challengerUid === student.uid;
+      const myAns = iAmChal ? (d.challengerAnswers || []) : (d.opponentAnswers || []);
+      const oppAns = iAmChal ? (d.opponentAnswers || []) : (d.challengerAnswers || []);
+      const oppName = iAmChal ? d.opponentName : d.challengerName;
+      const showOpp = d.status === "completed";
+
+      $("cmp-title").textContent = `📋 Soru Karşılaştırması • vs ${oppName}`;
+      $("cmp-body").innerHTML = (d.questions || []).map((q, idx) => {
+        const ma = myAns[idx] || {};
+        const oa = oppAns[idx] || {};
+        return `
+          <div class="p-3.5 rounded-2xl bg-white/5 border border-white/10 space-y-2 text-xs sm:text-sm">
+            <div class="flex items-center justify-between gap-2 font-black">
+              <span class="text-teal-300">Soru ${idx + 1} (${escapeHtml(q.ders || "DKAB")})</span>
+              <span class="text-emerald-300">Doğru: ${escapeHtml(q.a)}</span>
+            </div>
+            <div class="font-extrabold text-white">${escapeHtml(q.q)}</div>
+            <div class="p-2 rounded-xl bg-emerald-950/60 border border-emerald-500/30 text-emerald-200 text-xs font-bold">
+              ✓ ${escapeHtml(q.a)}) ${escapeHtml(q.o?.[q.a] || "")}
+            </div>
+            <div class="grid grid-cols-1 ${showOpp ? "sm:grid-cols-2" : ""} gap-2 text-xs font-bold">
+              <div class="p-2 rounded-xl ${ma.isCorrect ? "bg-emerald-500/15 text-emerald-200" : "bg-rose-500/15 text-rose-200"}">
+                Sen: ${ma.opt ? `${escapeHtml(ma.opt)} ${ma.isCorrect ? "✓" : "✕"} (+${ma.earned || 0})` : "Boş ○"}
+              </div>
+              ${showOpp ? `
+              <div class="p-2 rounded-xl ${oa.isCorrect ? "bg-emerald-500/15 text-emerald-200" : "bg-rose-500/15 text-rose-200"}">
+                ${escapeHtml(oppName)}: ${oa.opt ? `${escapeHtml(oa.opt)} ${oa.isCorrect ? "✓" : "✕"} (+${oa.earned || 0})` : "Boş ○"}
+              </div>` : ""}
+            </div>
+          </div>`;
+      }).join("");
+      $("compare-modal").classList.remove("hidden");
+    }
+
+    $("btn-cmp-close").addEventListener("click", () => $("compare-modal").classList.add("hidden"));
+    $("compare-modal").addEventListener("click", (e) => { if (e.target.id === "compare-modal") $("compare-modal").classList.add("hidden"); });
+    $("avatar-modal").addEventListener("click", (e) => { if (e.target.id === "avatar-modal") $("avatar-modal").classList.add("hidden"); });
+  </script>
+</body>
+</html>
