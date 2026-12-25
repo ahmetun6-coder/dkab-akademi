@@ -22,6 +22,8 @@ let hostPlayers = [];
 let unsubRoom = null;
 let unsubPlayers = null;
 let hostTimerInterval = null;
+let hostHeartbeatInterval = null;
+let lastHostRoomSig = "";
 let hostNavCleanupBound = false;
 
 // Host Audio Manager (Single persistent <audio> element, synchronous gesture playback + Web Audio SFX)
@@ -355,6 +357,8 @@ function stopHostListeners(keepAudio = false) {
   if (unsubRoom) { try { unsubRoom(); } catch {} unsubRoom = null; }
   if (unsubPlayers) { try { unsubPlayers(); } catch {} unsubPlayers = null; }
   if (hostTimerInterval) { clearInterval(hostTimerInterval); hostTimerInterval = null; }
+  if (hostHeartbeatInterval) { clearInterval(hostHeartbeatInterval); hostHeartbeatInterval = null; }
+  lastHostRoomSig = "";
   if (!keepAudio) {
     stopHostBgMusic(true);
     hostLastAudioPhase = "";
@@ -641,7 +645,22 @@ function renderListTab(container, root) {
     return;
   }
 
+  const openLiveRooms = liveRoomReports.filter((r) => !r.isSolo && r.active === true && r.phase !== "podium");
   container.innerHTML = `
+    ${openLiveRooms.length ? `
+    <div class="mb-4 p-4 rounded-3xl bg-gradient-to-r from-emerald-50 to-teal-50 border-2 border-emerald-400 shadow-sm space-y-2.5">
+      <div class="font-black text-emerald-900 text-sm">🟢 Devam Eden Açık Canlı Oda (${openLiveRooms.length})</div>
+      <div class="space-y-2">
+        ${openLiveRooms.map((r) => `
+          <div class="p-3 rounded-2xl bg-white border border-emerald-200 flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <div class="font-black text-slate-900 text-sm">${escapeHtml(r.title)} <span class="ml-1 px-2 py-0.5 rounded-lg bg-teal-100 text-teal-900 text-xs">#${escapeHtml(r.roomCode)}</span></div>
+              <div class="text-[11px] font-bold text-slate-500">👥 ${(r.players || []).length} Oyuncu • Sayfayı yenilediyseniz buradan tek tıkla yönetime dönebilirsiniz.</div>
+            </div>
+            <button type="button" data-resume-host="${escapeHtml(r.roomCode)}" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow">🚀 Odaya Geri Dön →</button>
+          </div>`).join("")}
+      </div>
+    </div>` : ""}
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
       ${liveQuizzes.map((q) => {
         const liveSessions = liveRoomReports.filter((r) => !r.isSolo && (r.quizId === q.id || r.title === q.title));
@@ -677,6 +696,17 @@ function renderListTab(container, root) {
       }).join("")}
     </div>
   `;
+
+  container.querySelectorAll("[data-resume-host]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const code = btn.dataset.resumeHost;
+      unlockHostAudio();
+      bindAdminNavAudioCleanup();
+      hostRoomCode = code;
+      activeTab = "host";
+      attachHostListeners(code, root, false);
+    });
+  });
 
   container.querySelectorAll("[data-host-quiz]").forEach((btn) => {
     btn.addEventListener("click", () => startLiveRoom(btn.dataset.hostQuiz, root));
@@ -1625,6 +1655,7 @@ async function startLiveRoom(quizId, root) {
       currentQuestionIndex: -1,
       questionStartedAt: 0,
       createdAt: serverTimestamp(),
+      hostHeartbeatAt: Date.now(),
       active: true,
       timeZone: "Europe/Istanbul"
     });
@@ -1641,11 +1672,26 @@ async function startLiveRoom(quizId, root) {
   }
 }
 
+function startHostHeartbeat(roomCode) {
+  if (hostHeartbeatInterval) { clearInterval(hostHeartbeatInterval); hostHeartbeatInterval = null; }
+  const beat = () => {
+    if (!hostRoomCode || hostRoomCode !== roomCode) return;
+    if (hostRoomData && (hostRoomData.active === false || hostRoomData.phase === "podium")) return;
+    updateDoc(doc(db, "liveRooms", roomCode), { hostHeartbeatAt: Date.now() }).catch(() => {});
+  };
+  beat();
+  hostHeartbeatInterval = setInterval(beat, 12000);
+}
+
 function attachHostListeners(roomCode, root, preserveAudio = false) {
   stopHostListeners(preserveAudio);
+  startHostHeartbeat(roomCode);
   unsubRoom = onSnapshot(doc(db, "liveRooms", roomCode), (snap) => {
     if (!snap.exists()) return;
     hostRoomData = snap.data();
+    const sig = `${hostRoomData.phase}|${hostRoomData.currentQuestionIndex}|${hostRoomData.questionStartedAt}|${hostRoomData.active}|${hostRoomData.totalQuestions}`;
+    if (sig === lastHostRoomSig) return;
+    lastHostRoomSig = sig;
     syncHostAudioForPhase(hostRoomData);
     renderHostControlView(root);
     manageHostQuestionTimer();
@@ -1913,9 +1959,9 @@ function renderHostControlView(root) {
     setHostBgVolume(getHostVolumeMultiplier(hostRoomData?.phase));
   });
   root.querySelector("#btn-close-room")?.addEventListener("click", async () => {
-    if (!confirm("Canlı odayı kapatmak istiyor musunuz?")) return;
+    if (!confirm("Canlı odayı kapatmak istiyor musunuz? (Bağlı tüm öğrencilere yarışmanın bittiği bildirilecek.)")) return;
     const finishedCode = hostRoomCode;
-    try { await updateDoc(doc(db, "liveRooms", hostRoomCode), { active: false }); } catch {}
+    try { await updateDoc(doc(db, "liveRooms", hostRoomCode), { active: false, closedReason: "host_closed", closedAt: Date.now() }); } catch {}
     stopHostListeners();
     hostRoomCode = null; hostRoomData = null; hostPlayers = [];
     selectedReportRoomCode = finishedCode;
@@ -1927,7 +1973,7 @@ function renderHostControlView(root) {
   });
   root.querySelector("#btn-host-open-report")?.addEventListener("click", async () => {
     const finishedCode = hostRoomCode;
-    try { await updateDoc(doc(db, "liveRooms", hostRoomCode), { active: false }); } catch {}
+    try { await updateDoc(doc(db, "liveRooms", hostRoomCode), { active: false, closedReason: "completed", closedAt: Date.now() }); } catch {}
     stopHostListeners();
     hostRoomCode = null; hostRoomData = null; hostPlayers = [];
     selectedReportRoomCode = finishedCode;

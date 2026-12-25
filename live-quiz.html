@@ -27,8 +27,12 @@
   <!-- TOP BAR -->
   <header class="sticky top-0 z-30 bg-slate-900/90 backdrop-blur border-b border-white/10 px-4 py-3">
     <div class="max-w-4xl mx-auto flex items-center justify-between gap-2">
-      <div class="flex items-center gap-2.5 min-w-0">
-        <a id="btn-back-panel" href="index.html" class="px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-extrabold text-white transition">← Panele Dön</a>
+      <div class="flex items-center gap-2 min-w-0">
+        <div class="inline-flex items-center rounded-xl bg-white/10 border border-white/15 p-0.5 shrink-0">
+          <button id="btn-lq-back" type="button" title="Geri" class="w-8 h-8 rounded-lg hover:bg-white/15 disabled:opacity-35 text-white font-black text-sm flex items-center justify-center transition">←</button>
+          <button id="btn-lq-fwd" type="button" title="İleri" disabled class="w-8 h-8 rounded-lg hover:bg-white/15 disabled:opacity-35 text-white font-black text-sm flex items-center justify-center transition">→</button>
+        </div>
+        <a id="btn-back-panel" href="index.html" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-white/10 hover:bg-white/20 text-xs font-extrabold text-white transition shrink-0">Ana Panel</a>
         <div class="truncate">
           <div class="font-black text-sm sm:text-base text-amber-300 truncate">🏆 DKAB Canlı Arena</div>
           <div id="hdr-stu" class="text-[11px] font-bold text-slate-300 truncate">Oturum kontrol ediliyor...</div>
@@ -41,9 +45,27 @@
   </header>
 
   <main class="flex-1 max-w-4xl w-full mx-auto p-4 sm:p-6 flex flex-col justify-center">
+    <!-- HOST CONNECTION WARNING BANNER -->
+    <div id="host-disconnect-banner" class="hidden mb-4 p-3.5 rounded-2xl bg-amber-500/20 border-2 border-amber-400 text-amber-200 text-center text-xs sm:text-sm font-black shadow-lg animate-pulse">
+      ⚠️ Öğretmen bağlantısı kesildi! Yeniden bağlanması bekleniyor... <span id="host-wait-sec" class="text-white"></span>
+    </div>
 
     <!-- VIEW 1: JOIN ROOM OR SOLO PRACTICE -->
     <section id="v-home" class="space-y-6 animate-pop">
+      <!-- AUTO RECONNECT BANNER -->
+      <div id="reconnect-banner" class="hidden p-4 rounded-2xl bg-amber-400/20 border-2 border-amber-400 text-amber-200 text-center font-black text-sm animate-pulse">
+        🔄 Aktif yarışma odasına otomatik bağlanılıyor, lütfen bekle...
+      </div>
+
+      <!-- ACTIVE LIVE ROOMS (1-CLICK REJOIN WITHOUT TYPING CODE) -->
+      <div id="active-rooms-wrap" class="hidden bg-gradient-to-r from-emerald-600/25 via-teal-600/25 to-indigo-600/25 border-2 border-emerald-400/60 rounded-3xl p-4 sm:p-5 space-y-3 shadow-xl">
+        <div class="flex items-center justify-between gap-2">
+          <div class="font-black text-sm sm:text-base text-emerald-300">🟢 Şu An Açık Canlı Yarışma</div>
+          <span class="text-[11px] font-bold text-emerald-100">Kod yazmadan tek tıkla gir!</span>
+        </div>
+        <div id="active-rooms-list" class="space-y-2"></div>
+      </div>
+
       <div class="bg-white/10 backdrop-blur border border-white/15 rounded-3xl p-6 sm:p-7 space-y-5 shadow-2xl">
         <div class="text-center space-y-1">
           <div class="text-4xl">🚀</div>
@@ -191,6 +213,21 @@
         <button type="button" id="rdm-tab-rank" class="flex-1 py-2 rounded-xl bg-white/10 text-slate-200 font-black text-xs sm:text-sm transition">🏆 Yarışma Sıralaması</button>
       </div>
       <div id="rdm-body" class="p-5 overflow-y-auto space-y-4 flex-1"></div>
+    </div>
+  </div>
+
+  <!-- ROOM CLOSED / TECHNICAL INTERRUPTION MODAL -->
+  <div id="room-closed-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border-2 border-amber-400/60 rounded-3xl max-w-md w-full p-6 text-center space-y-4 shadow-2xl animate-pop">
+      <div id="rcm-icon" class="text-5xl">🔔</div>
+      <h3 id="rcm-title" class="text-xl sm:text-2xl font-black text-amber-300">Canlı Yarışma Sona Erdi</h3>
+      <p id="rcm-msg" class="text-sm text-slate-200 font-semibold leading-relaxed"></p>
+      <div id="rcm-stats" class="hidden p-3.5 rounded-2xl bg-white/10 border border-white/15 text-xs sm:text-sm font-black text-teal-200"></div>
+      <div class="flex flex-col gap-2.5 pt-1">
+        <button id="btn-rcm-review" type="button" class="hidden w-full py-3 rounded-2xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-black text-sm shadow">📋 Şu Ana Kadarki Cevaplarımı İncele</button>
+        <button id="btn-rcm-home" type="button" class="w-full py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow">🏠 Yarışma Ana Ekranına Dön</button>
+        <a href="index.html" class="w-full py-2.5 rounded-2xl bg-white/10 hover:bg-white/20 text-white font-extrabold text-xs">← Öğrenci Ana Paneline Dön</a>
+      </div>
     </div>
   </div>
   </main>
@@ -378,24 +415,81 @@
       }
     });
 
-    window.addEventListener("popstate", () => {
-      if (!isGameActive()) {
-        guardPushed = false;
+    let lqFwdView = null;
+    function updateLqNavButtons() {
+      const bFwd = $("btn-lq-fwd");
+      if (bFwd) bFwd.disabled = !lqFwdView || lqFwdView === currentViewId;
+    }
+
+    function handleLqBack() {
+      // 1. Önce açık sonuç penceresi varsa onu kapat
+      const modal = $("result-detail-modal");
+      if (modal && !modal.classList.contains("hidden")) {
+        modal.classList.add("hidden");
         return;
       }
-      const ok = confirm("Yarışma devam ediyor! Çıkmak istediğine emin misin?\n(İptal'e basarsan yarışmaya devam edersin.)");
-      if (!ok) {
-        guardPushed = false;
-        ensureBackGuard();
-      } else {
+      // 2. Yarışma aktifse onay iste
+      if (isGameActive()) {
+        const ok = confirm("Yarışma devam ediyor! Çıkmak istediğine emin misin?\n(İptal'e basarsan yarışmaya devam edersin.)");
+        if (!ok) {
+          guardPushed = false;
+          ensureBackGuard();
+          return;
+        }
         guardPushed = false;
         if (mode === "solo") saveSoloDraft();
         if (mode === "live") saveLiveLocalState();
         resetGameVars();
         stopBgMusic(true);
+        lqFwdView = null;
         showView("v-home");
         loadSoloQuizzes();
+        loadMyQuizResults();
+        updateLqNavButtons();
+        return;
       }
+      // 3. Podyumdaysa yarışma ana ekranına dön
+      if (currentViewId === "v-podium") {
+        lqFwdView = "v-podium";
+        showView("v-home");
+        loadSoloQuizzes();
+        loadMyQuizResults();
+        updateLqNavButtons();
+        return;
+      }
+      // 4. Yarışma ana ekranındaysa Öğrenci Ana Paneline dön
+      window.location.href = "index.html";
+    }
+
+    $("btn-lq-back")?.addEventListener("click", handleLqBack);
+    $("btn-lq-fwd")?.addEventListener("click", () => {
+      if (lqFwdView === "v-podium") {
+        showView("v-podium");
+        lqFwdView = null;
+        updateLqNavButtons();
+      }
+    });
+
+    // İlk açılışta sentinel state ekle (modal kapatma & geri tuşu kontrolü için)
+    try { history.pushState({ lqBase: true }, ""); } catch {}
+
+    window.addEventListener("popstate", () => {
+      const modal = $("result-detail-modal");
+      if (modal && !modal.classList.contains("hidden")) {
+        modal.classList.add("hidden");
+        try { history.pushState({ lqBase: true }, ""); } catch {}
+        return;
+      }
+      if (isGameActive()) {
+        handleLqBack();
+        return;
+      }
+      if (currentViewId === "v-podium") {
+        handleLqBack();
+        try { history.pushState({ lqBase: true }, ""); } catch {}
+        return;
+      }
+      window.location.href = "index.html";
     });
 
     window.addEventListener("beforeunload", (e) => {
@@ -427,14 +521,26 @@
     function getLiveMetaKey(code) {
       return student && code ? `dkab_lq_live_meta_${student.uid}_${code}` : null;
     }
+    function setRoomCodeInUrl(code) {
+      try {
+        const url = new URL(window.location.href);
+        if (code) url.searchParams.set("room", code);
+        else url.searchParams.delete("room");
+        history.replaceState(history.state, "", url.toString());
+      } catch {}
+    }
+
     function saveLiveLocalState() {
       if (!student || !roomCode) return;
+      setRoomCodeInUrl(roomCode);
+      const activePayload = JSON.stringify({
+        code: roomCode,
+        avatar: selectedAvatar,
+        savedAt: Date.now()
+      });
+      try { sessionStorage.setItem("dkab_lq_active_room_sess", activePayload); } catch {}
       try {
-        localStorage.setItem(getActiveLiveRoomKey(), JSON.stringify({
-          code: roomCode,
-          avatar: selectedAvatar,
-          savedAt: Date.now()
-        }));
+        localStorage.setItem(getActiveLiveRoomKey(), activePayload);
         localStorage.setItem(getLiveMetaKey(roomCode), JSON.stringify({
           jokers,
           myScore,
@@ -455,6 +561,8 @@
       } catch { return null; }
     }
     function clearActiveLiveRoom() {
+      setRoomCodeInUrl("");
+      try { sessionStorage.removeItem("dkab_lq_active_room_sess"); } catch {}
       const k = getActiveLiveRoomKey();
       if (!k) return;
       try { localStorage.removeItem(k); } catch {}
@@ -518,28 +626,102 @@
       }
     });
 
-    async function tryAutoReconnectLiveRoom() {
-      const k = getActiveLiveRoomKey();
-      if (!k) return;
+    async function loadActiveLiveRoomsBanner() {
+      if (!student) return;
       try {
-        const raw = localStorage.getItem(k);
-        if (!raw) return;
-        const saved = JSON.parse(raw);
-        if (!saved?.code || (Date.now() - (saved.savedAt || 0)) > 2 * 60 * 60 * 1000) {
-          clearActiveLiveRoom();
+        const snap = await getDocs(collection(db, "liveRooms"));
+        const activeRooms = snap.docs
+          .map((d) => ({ roomCode: d.id, ...d.data() }))
+          .filter((r) => r.active === true && !r.isSoloBucket && !String(r.roomCode).startsWith("solo_") && r.phase !== "podium");
+        const wrap = $("active-rooms-wrap");
+        const list = $("active-rooms-list");
+        if (!wrap || !list) return;
+        if (!activeRooms.length) {
+          wrap.classList.add("hidden");
           return;
         }
-        const rSnap = await getDoc(doc(db, "liveRooms", saved.code));
+        wrap.classList.remove("hidden");
+        list.innerHTML = activeRooms.map((r) => `
+          <div class="p-3.5 rounded-2xl bg-slate-900/70 border border-emerald-400/40 flex flex-wrap items-center justify-between gap-3">
+            <div class="min-w-0">
+              <div class="font-black text-white text-sm sm:text-base truncate">${escapeHtml(r.title || "Canlı Yarışma")}</div>
+              <div class="text-[11px] font-bold text-emerald-200">Oda Kodu: ${escapeHtml(r.roomCode)} • ${r.totalQuestions || (r.questions || []).length} Soru</div>
+            </div>
+            <button type="button" data-quick-join="${escapeHtml(r.roomCode)}" class="px-4 py-2 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-xs sm:text-sm shadow shrink-0">🚀 Tek Tıkla Katıl</button>
+          </div>`).join("");
+        list.querySelectorAll("[data-quick-join]").forEach((btn) => {
+          btn.addEventListener("click", () => {
+            unlockAudio();
+            joinLiveRoom(btn.dataset.quickJoin, false);
+          });
+        });
+      } catch {}
+    }
+
+    async function tryAutoReconnectLiveRoom() {
+      let targetCode = "";
+      let savedAvatar = "";
+      try {
+        const urlCode = new URLSearchParams(window.location.search).get("room");
+        if (urlCode && urlCode.trim().length >= 4) targetCode = urlCode.trim();
+      } catch {}
+
+      if (!targetCode) {
+        try {
+          const sessRaw = sessionStorage.getItem("dkab_lq_active_room_sess");
+          if (sessRaw) {
+            const s = JSON.parse(sessRaw);
+            if (s?.code && (Date.now() - (s.savedAt || 0)) <= 2 * 60 * 60 * 1000) {
+              targetCode = s.code;
+              savedAvatar = s.avatar || "";
+            }
+          }
+        } catch {}
+      }
+
+      if (!targetCode) {
+        const k = getActiveLiveRoomKey();
+        if (k) {
+          try {
+            const raw = localStorage.getItem(k);
+            if (raw) {
+              const saved = JSON.parse(raw);
+              if (saved?.code && (Date.now() - (saved.savedAt || 0)) <= 2 * 60 * 60 * 1000) {
+                targetCode = saved.code;
+                savedAvatar = saved.avatar || "";
+              } else {
+                clearActiveLiveRoom();
+              }
+            }
+          } catch {}
+        }
+      }
+
+      if (!targetCode) {
+        loadActiveLiveRoomsBanner();
+        return;
+      }
+
+      const banner = $("reconnect-banner");
+      if (banner) banner.classList.remove("hidden");
+      try {
+        const rSnap = await getDoc(doc(db, "liveRooms", targetCode));
         if (!rSnap.exists() || rSnap.data().active === false || rSnap.data().phase === "podium") {
           clearActiveLiveRoom();
+          if (banner) banner.classList.add("hidden");
+          loadActiveLiveRoomsBanner();
           return;
         }
-        if (saved.avatar) {
-          selectedAvatar = saved.avatar;
+        if (savedAvatar) {
+          selectedAvatar = savedAvatar;
           renderAvatars();
         }
-        await joinLiveRoom(saved.code, true);
-      } catch {}
+        await joinLiveRoom(targetCode, true);
+      } catch {
+        loadActiveLiveRoomsBanner();
+      } finally {
+        if (banner) banner.classList.add("hidden");
+      }
     }
 
     async function loadSoloQuizzes() {
@@ -586,6 +768,10 @@
     let unsubRoom = null;
     let unsubPlayers = null;
     let timerInt = null;
+    let hostWatchInterval = null;
+    let lastHostSeenMs = 0;
+    let lastHostHeartbeatVal = 0;
+    let closedRoomSnapshot = null;
 
     let myScore = 0;
     let myStreak = 0;
@@ -611,6 +797,9 @@
       lastRenderedPhase = ""; lastRenderedQIdx = -99;
       soloPrevRemote = null;
       if (timerInt) { clearInterval(timerInt); timerInt = null; }
+      if (hostWatchInterval) { clearInterval(hostWatchInterval); hostWatchInterval = null; }
+      lastHostSeenMs = 0; lastHostHeartbeatVal = 0;
+      $("host-disconnect-banner")?.classList.add("hidden");
       if (unsubRoom) { try { unsubRoom(); } catch {} unsubRoom = null; }
       if (unsubPlayers) { try { unsubPlayers(); } catch {} unsubPlayers = null; }
     }
@@ -687,9 +876,24 @@
         $("lobby-avatar").textContent = selectedAvatar;
         showView("v-lobby");
 
+        lastHostSeenMs = Date.now();
+        lastHostHeartbeatVal = 0;
+        startHostDisconnectWatcher();
+
         unsubRoom = onSnapshot(doc(db, "liveRooms", code), (s) => {
-          if (!s.exists()) return;
+          if (!s.exists()) {
+            if (mode === "live" && isGameActive()) {
+              handleLiveRoomTerminated("deleted");
+            }
+            return;
+          }
           roomData = s.data();
+          const hb = Number(roomData.hostHeartbeatAt || 0);
+          if (hb > 0 && hb !== lastHostHeartbeatVal) {
+            lastHostHeartbeatVal = hb;
+            lastHostSeenMs = Date.now();
+            $("host-disconnect-banner")?.classList.add("hidden");
+          }
           handleRoomUpdate();
         });
 
@@ -719,6 +923,108 @@
       await joinLiveRoom(code, false);
     });
 
+    function startHostDisconnectWatcher() {
+      if (hostWatchInterval) { clearInterval(hostWatchInterval); hostWatchInterval = null; }
+      hostWatchInterval = setInterval(() => {
+        if (mode !== "live" || !isGameActive() || !roomData) return;
+        // Sadece yeni heartbeat destekli odalarda zaman aşımı uygula
+        if (!roomData.hostHeartbeatAt) return;
+        const silentSec = Math.floor((Date.now() - lastHostSeenMs) / 1000);
+        const warnBanner = $("host-disconnect-banner");
+        const waitEl = $("host-wait-sec");
+        if (silentSec >= 35 && silentSec < 120) {
+          if (warnBanner) warnBanner.classList.remove("hidden");
+          if (waitEl) waitEl.textContent = `(Kapanmasına ${Math.max(1, 120 - silentSec)} sn)`;
+        } else if (silentSec >= 120) {
+          handleLiveRoomTerminated("host_timeout");
+        } else {
+          if (warnBanner) warnBanner.classList.add("hidden");
+        }
+      }, 3000);
+    }
+
+    function handleLiveRoomTerminated(reason) {
+      if (mode !== "live") return;
+      // Son senkronizasyonu tetikle
+      if (liveSyncPending || Object.keys(myAnswers).length > 0) {
+        syncLivePlayerToFirestore(1);
+      }
+
+      const answeredCnt = Object.values(myAnswers || {}).filter((a) => a && a.option).length;
+      closedRoomSnapshot = {
+        roomCode: roomCode || "",
+        title: roomData?.title || "Canlı Yarışma",
+        isSolo: false,
+        questions: roomData?.questions || [],
+        players: allPlayers || [],
+        myPlayer: {
+          uid: student?.uid || "",
+          name: student?.fullName || "",
+          classId: student?.classId || "",
+          avatar: selectedAvatar,
+          score: myScore,
+          answers: { ...myAnswers }
+        },
+        sortMs: Date.now()
+      };
+
+      const savedScore = myScore;
+      const savedCorrect = myCorrectCount;
+
+      clearActiveLiveRoom();
+      resetGameVars();
+      stopBgMusic(true);
+      roomCode = null;
+      roomData = null;
+
+      showView("v-home");
+      loadSoloQuizzes();
+      loadMyQuizResults();
+      loadActiveLiveRoomsBanner();
+
+      const iconEl = $("rcm-icon");
+      const titleEl = $("rcm-title");
+      const msgEl = $("rcm-msg");
+      const statsEl = $("rcm-stats");
+      const revBtn = $("btn-rcm-review");
+
+      if (reason === "host_timeout") {
+        if (iconEl) iconEl.textContent = "⚠️";
+        if (titleEl) titleEl.textContent = "Teknik Sebeple Yarışma Sonlandı";
+        if (msgEl) msgEl.textContent = "Öğretmen bağlantısı uzun süre kesik kaldığı için canlı oda otomatik olarak kapatıldı. Şu ana kadarki puanın ve cevapların kaydedildi.";
+      } else if (reason === "deleted") {
+        if (iconEl) iconEl.textContent = "🔔";
+        if (titleEl) titleEl.textContent = "Canlı Yarışma Odası Kapatıldı";
+        if (msgEl) msgEl.textContent = "Bu canlı yarışma odası öğretmenin tarafından kapatıldı.";
+      } else {
+        if (iconEl) iconEl.textContent = "🏁";
+        if (titleEl) titleEl.textContent = "Canlı Yarışma Sona Erdi";
+        if (msgEl) msgEl.textContent = "Öğretmenin canlı yarışmayı sonlandırdı. Katılımın için teşekkürler! Şu ana kadarki puanın ve cevapların güvenle kaydedildi.";
+      }
+
+      if (statsEl) {
+        if (answeredCnt > 0 || savedScore > 0) {
+          statsEl.textContent = `⭐ Puanın: ${savedScore} • ✓ Doğru: ${savedCorrect} • Cevaplanan: ${answeredCnt}`;
+          statsEl.classList.remove("hidden");
+        } else {
+          statsEl.classList.add("hidden");
+        }
+      }
+      if (revBtn) {
+        revBtn.classList.toggle("hidden", answeredCnt === 0 || !(closedRoomSnapshot.questions || []).length);
+      }
+
+      $("room-closed-modal")?.classList.remove("hidden");
+    }
+
+    $("btn-rcm-home")?.addEventListener("click", () => {
+      $("room-closed-modal")?.classList.add("hidden");
+    });
+    $("btn-rcm-review")?.addEventListener("click", () => {
+      $("room-closed-modal")?.classList.add("hidden");
+      if (closedRoomSnapshot) openStudentResultModal(closedRoomSnapshot, "mine");
+    });
+
     function handleRoomUpdate() {
       if (!roomData) return;
       const ph = roomData.phase;
@@ -726,7 +1032,8 @@
       $("lobby-title").textContent = roomData.title || "Canlı Yarışma";
 
       if (roomData.active === false && ph !== "podium") {
-        clearActiveLiveRoom();
+        handleLiveRoomTerminated(roomData.closedReason === "host_closed" ? "host_closed" : "closed");
+        return;
       }
 
       if (ph === "lobby") {
