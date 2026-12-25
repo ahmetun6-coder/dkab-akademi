@@ -509,21 +509,28 @@ function computeRoomAnalytics(room, classFilter = "ALL") {
 
   const playerStats = filteredPlayers.map((p) => {
     const ansMap = p.answers && typeof p.answers === "object" ? p.answers : {};
-    let correct = 0, wrong = 0, blank = 0;
+    let correct = 0, wrong = 0, blank = 0, earnedSum = 0;
     for (let i = 0; i < totalQ; i++) {
       const a = ansMap[String(i)];
       if (!a || !a.option) blank++;
-      else if (a.isCorrect) correct++;
-      else wrong++;
+      else {
+        if (a.isCorrect) {
+          correct++;
+          earnedSum += Number(a.earned || 0);
+        } else {
+          wrong++;
+        }
+      }
     }
     const pct = totalQ > 0 ? Math.round((correct / totalQ) * 100) : 0;
+    const safeScore = Math.max(Number(p.score || 0), earnedSum);
     return {
       ...p,
       correct,
       wrong,
       blank,
       pct,
-      score: Number(p.score || 0),
+      score: safeScore,
       bestScore: Number(p.bestScore || p.score || 0),
       attemptCount: Number(p.attemptCount || (p.completed ? 1 : 0)),
       completed: room?.isSolo ? Boolean(p.completed) : true,

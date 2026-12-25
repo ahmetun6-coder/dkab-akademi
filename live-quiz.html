@@ -400,6 +400,11 @@
         }));
         localStorage.setItem(getLiveMetaKey(roomCode), JSON.stringify({
           jokers,
+          myScore,
+          myStreak,
+          myCorrectCount,
+          myAnswers,
+          avatar: selectedAvatar,
           savedAt: Date.now()
         }));
       } catch {}
@@ -597,34 +602,46 @@
         mode = "live";
         roomCode = code;
 
-        // KRİTİK KORUMA: Öğrenci bu odaya daha önce girdiyse puanını ve cevaplarını SIFIRLAMADAN geri yükle!
+        // KRİTİK KORUMA: Firebase kaydı ile cihazdaki yerel yedeği birleştir (hiçbir cevap/puan sıfırlanmaz!)
         const playerRef = doc(db, "liveRooms", code, "players", student.uid);
         const existingSnap = await getDoc(playerRef);
-        if (existingSnap.exists()) {
-          const prev = existingSnap.data();
-          myScore = Number(prev.score || 0);
-          myStreak = Number(prev.streak || 0);
-          myCorrectCount = Number(prev.correctCount || 0);
-          myAnswers = prev.answers && typeof prev.answers === "object" ? { ...prev.answers } : {};
-          if (prev.avatar) {
-            selectedAvatar = prev.avatar;
-            renderAvatars();
-          }
-          const savedMeta = loadLiveLocalMeta(code);
-          if (savedMeta?.jokers) {
-            jokers = { ...jokers, ...savedMeta.jokers };
-          }
-        } else {
+        const savedMeta = loadLiveLocalMeta(code);
+        if (savedMeta?.jokers) {
+          jokers = { ...jokers, ...savedMeta.jokers };
+        }
+
+        const remoteData = existingSnap.exists() ? existingSnap.data() : null;
+        const remoteAns = remoteData?.answers && typeof remoteData.answers === "object" ? remoteData.answers : {};
+        const localAns = savedMeta?.myAnswers && typeof savedMeta.myAnswers === "object" ? savedMeta.myAnswers : {};
+        const mergedAns = { ...localAns, ...remoteAns };
+
+        const mergedEntries = Object.values(mergedAns).filter((a) => a && a.option);
+        const computedCorrect = mergedEntries.filter((a) => a.isCorrect).length;
+        const computedScore = mergedEntries.reduce((s, a) => s + Number(a.earned || 0), 0);
+
+        myAnswers = mergedAns;
+        myCorrectCount = Math.max(Number(remoteData?.correctCount || 0), Number(savedMeta?.myCorrectCount || 0), computedCorrect);
+        myScore = Math.max(Number(remoteData?.score || 0), Number(savedMeta?.myScore || 0), computedScore);
+        myStreak = Number(remoteData?.streak ?? savedMeta?.myStreak ?? 0);
+
+        if (remoteData?.avatar || savedMeta?.avatar) {
+          selectedAvatar = remoteData?.avatar || savedMeta?.avatar;
+          renderAvatars();
+        }
+
+        // Eğer yerel yedekte olup Firebase'e gitmemiş cevap varsa veya ilk girişse güvenli merge ile yaz
+        if (!remoteData || Object.keys(mergedAns).length > Object.keys(remoteAns).length || myScore > Number(remoteData?.score || 0)) {
           await setDoc(playerRef, {
             name: student.fullName,
             classId: student.classId,
             avatar: selectedAvatar,
-            score: 0,
-            streak: 0,
-            correctCount: 0,
-            answers: {},
-            joinedAt: Date.now()
-          });
+            score: myScore,
+            streak: myStreak,
+            correctCount: myCorrectCount,
+            answers: myAnswers,
+            joinedAt: remoteData?.joinedAt || Date.now(),
+            lastSyncAt: Date.now()
+          }, { merge: true });
         }
 
         saveLiveLocalState();
@@ -704,6 +721,7 @@
       }
 
       if (ph === "leaderboard") {
+        if (liveSyncPending) syncLivePlayerToFirestore(1);
         if (lastRenderedPhase !== "leaderboard") {
           lastRenderedPhase = "leaderboard";
           playSfx("leaderboard");
@@ -714,6 +732,9 @@
       }
 
       if (ph === "podium") {
+        if (liveSyncPending || Object.keys(myAnswers).length > 0) {
+          syncLivePlayerToFirestore(2);
+        }
         clearActiveLiveRoom();
         if (lastRenderedPhase !== "podium") {
           lastRenderedPhase = "podium";
@@ -984,6 +1005,42 @@
       }
     }
 
+    let liveSyncPending = false;
+    async function syncLivePlayerToFirestore(retries = 2) {
+      if (mode !== "live" || !roomCode || !student) return true;
+      const playerRef = doc(db, "liveRooms", roomCode, "players", student.uid);
+      const payload = {
+        name: student.fullName,
+        classId: student.classId,
+        avatar: selectedAvatar,
+        score: myScore,
+        streak: myStreak,
+        correctCount: myCorrectCount,
+        answers: myAnswers,
+        lastSyncAt: Date.now()
+      };
+      for (let attempt = 0; attempt <= retries; attempt++) {
+        try {
+          await setDoc(playerRef, payload, { merge: true });
+          liveSyncPending = false;
+          return true;
+        } catch (err) {
+          console.warn(`[DKAB Live Sync] deneme ${attempt + 1} başarısız:`, err);
+          liveSyncPending = true;
+          if (attempt < retries) {
+            await new Promise((r) => setTimeout(r, 700 * (attempt + 1)));
+          }
+        }
+      }
+      return false;
+    }
+
+    window.addEventListener("online", () => {
+      if (liveSyncPending && mode === "live" && roomCode) {
+        syncLivePlayerToFirestore(2);
+      }
+    });
+
     async function submitAnswer(q, qIdx, total, opt) {
       const isCorrect = opt === q.correctOption;
       const isFinal = qIdx >= Math.max(0, total - 3);
@@ -1024,15 +1081,16 @@
 
       if (mode === "live" && roomCode) {
         saveLiveLocalState();
-        try {
-          await updateDoc(doc(db, "liveRooms", roomCode, "players", student.uid), {
-            score: myScore,
-            streak: myStreak,
-            correctCount: myCorrectCount,
-            [`answers.${qIdx}`]: ansObj
-          });
-        } catch (err) { console.error(err); }
         renderQuestionUI(q, qIdx, total, roomData.timePerQuestion, roomData.questionStartedAt, false);
+        const synced = await syncLivePlayerToFirestore(3);
+        if (!synced) {
+          const fb = $("q-feedback-box");
+          if (fb) {
+            fb.classList.remove("hidden");
+            fb.className = "p-3.5 rounded-2xl text-center font-black text-xs sm:text-sm bg-amber-100 text-amber-900";
+            fb.textContent = "⚠ İnternet zayıf! Cevabın cihazına kaydedildi, bağlantı gelince otomatik gönderilecek...";
+          }
+        }
       } else {
         if (timerInt) { clearInterval(timerInt); timerInt = null; }
         saveSoloDraft();
