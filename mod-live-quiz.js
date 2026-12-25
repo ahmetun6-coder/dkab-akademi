@@ -1,11 +1,15 @@
 import {
-  adminState, CLASSES, db, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, serverTimestamp,
-  escapeHtml, setLoading, showToast, getGradeFromClass, getGradesFromClasses
+  adminState, CLASSES, PLATFORM_TITLE, db, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, serverTimestamp,
+  escapeHtml, formatDateTr, setLoading, showToast, openModal, triggerPrintHtml, downloadCsv, copyToClipboard,
+  getGradeFromClass, getGradesFromClasses
 } from "./admin-core.js";
 import { onSnapshot } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
 let liveQuizzes = [];
-let activeTab = "list"; // "list" | "create" | "host"
+let liveRoomReports = [];
+let selectedReportRoomCode = null;
+let reportClassFilter = "ALL";
+let activeTab = "list"; // "list" | "create" | "reports" | "host"
 let draftQuestions = [];
 let editingQuizId = null;
 
@@ -323,8 +327,6 @@ function bindAdminNavAudioCleanup() {
   });
 }
 
-
-const TR_OFFSET_MS = 3 * 60 * 60 * 1000;
 function trNowMs() {
   return Date.now();
 }
@@ -337,6 +339,14 @@ function formatTrTime(ms) {
       second: "2-digit"
     });
   } catch { return ""; }
+}
+function toMillisSafe(val) {
+  if (!val) return 0;
+  if (typeof val === "number") return Number.isFinite(val) ? val : 0;
+  if (val?.toMillis) return val.toMillis();
+  if (typeof val?.seconds === "number") return val.seconds * 1000;
+  const t = new Date(val).getTime();
+  return Number.isFinite(t) ? t : 0;
 }
 
 function stopHostListeners(keepAudio = false) {
@@ -354,15 +364,108 @@ async function fetchLiveQuizzes() {
   try {
     const snap = await getDocs(collection(db, "liveQuizzes"));
     liveQuizzes = snap.docs.map((d) => ({ id: d.id, ...d.data() }))
-      .sort((a, b) => (b.createdAt?.toMillis?.() || 0) - (a.createdAt?.toMillis?.() || 0));
+      .sort((a, b) => toMillisSafe(b.createdAt) - toMillisSafe(a.createdAt));
   } catch (err) {
     console.error("liveQuizzes load error:", err);
   }
 }
 
+async function fetchLiveRoomReports() {
+  try {
+    const roomsSnap = await getDocs(collection(db, "liveRooms"));
+    const rawRooms = roomsSnap.docs.map((d) => ({ roomCode: d.id, ...d.data() }))
+      .sort((a, b) => toMillisSafe(b.createdAt) - toMillisSafe(a.createdAt));
+
+    const enriched = await Promise.all(rawRooms.map(async (r) => {
+      try {
+        const pSnap = await getDocs(collection(db, "liveRooms", r.roomCode, "players"));
+        const players = pSnap.docs.map((p) => ({ uid: p.id, ...p.data() }))
+          .sort((a, b) => (b.score || 0) - (a.score || 0) || (b.correctCount || 0) - (a.correctCount || 0));
+        return { ...r, players };
+      } catch {
+        return { ...r, players: [] };
+      }
+    }));
+
+    liveRoomReports = enriched;
+    if (!selectedReportRoomCode || !liveRoomReports.some((r) => r.roomCode === selectedReportRoomCode)) {
+      const withPlayers = liveRoomReports.find((r) => r.players.length > 0);
+      selectedReportRoomCode = (withPlayers || liveRoomReports[0])?.roomCode || null;
+    }
+  } catch (err) {
+    console.error("liveRooms load error:", err);
+  }
+}
+
+function computeRoomAnalytics(room, classFilter = "ALL") {
+  const qs = Array.isArray(room?.questions) ? room.questions : [];
+  const totalQ = qs.length || Number(room?.totalQuestions || 0);
+  const allPlayers = Array.isArray(room?.players) ? room.players : [];
+  const classes = [...new Set(allPlayers.map((p) => p.classId).filter(Boolean))].sort();
+  const filteredPlayers = classFilter === "ALL"
+    ? allPlayers
+    : allPlayers.filter((p) => p.classId === classFilter);
+
+  const playerStats = filteredPlayers.map((p) => {
+    const ansMap = p.answers && typeof p.answers === "object" ? p.answers : {};
+    let correct = 0, wrong = 0, blank = 0;
+    for (let i = 0; i < totalQ; i++) {
+      const a = ansMap[String(i)];
+      if (!a || !a.option) blank++;
+      else if (a.isCorrect) correct++;
+      else wrong++;
+    }
+    const pct = totalQ > 0 ? Math.round((correct / totalQ) * 100) : 0;
+    return {
+      ...p,
+      correct,
+      wrong,
+      blank,
+      pct,
+      score: Number(p.score || 0),
+      streak: Number(p.streak || 0)
+    };
+  }).sort((a, b) => b.score - a.score || b.correct - a.correct);
+
+  const count = playerStats.length;
+  const avgScore = count ? Math.round(playerStats.reduce((s, p) => s + p.score, 0) / count) : 0;
+  const avgPct = count ? Math.round(playerStats.reduce((s, p) => s + p.pct, 0) / count) : 0;
+  const topScore = count ? playerStats[0].score : 0;
+
+  const questionStats = qs.map((q, idx) => {
+    const dist = { A: 0, B: 0, C: 0, D: 0, blank: 0 };
+    let correctCnt = 0, wrongCnt = 0;
+    playerStats.forEach((p) => {
+      const a = p.answers?.[String(idx)];
+      if (!a || !a.option) {
+        dist.blank++;
+      } else {
+        if (dist[a.option] !== undefined) dist[a.option]++;
+        if (a.isCorrect) correctCnt++;
+        else wrongCnt++;
+      }
+    });
+    const pct = count > 0 ? Math.round((correctCnt / count) * 100) : 0;
+    return {
+      index: idx,
+      number: idx + 1,
+      stem: q.stem || "",
+      options: q.options || {},
+      correctOption: q.correctOption || "",
+      dist,
+      correctCnt,
+      wrongCnt,
+      blankCnt: dist.blank,
+      pct
+    };
+  });
+
+  return { totalQ, classes, allPlayersCount: allPlayers.length, playerStats, avgScore, avgPct, topScore, questionStats };
+}
+
 export async function renderLiveQuizModule(root) {
   stopHostListeners();
-  await fetchLiveQuizzes();
+  await Promise.all([fetchLiveQuizzes(), fetchLiveRoomReports()]);
   renderCurrentView(root);
 }
 
@@ -372,25 +475,32 @@ function renderCurrentView(root) {
     return;
   }
 
+  const reportCount = liveRoomReports.length;
+
   root.innerHTML = `
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 class="text-2xl font-black text-slate-900">🏆 Canlı Yarışma Odası</h2>
-        <p class="text-xs sm:text-sm text-slate-500 font-semibold">Kazanım zorunluluğu olmadan sınırsız soru ekleyin, oda koduyla canlı yarışma başlatın veya bireysel tekrara açın.</p>
+        <p class="text-xs sm:text-sm text-slate-500 font-semibold">Sınırsız soru ekleyin, canlı yarışma başlatın ve geçmiş yarışmaların detaylı raporlarını inceleyin.</p>
       </div>
-      <div class="flex gap-2 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs">
-        <button type="button" data-lq-tab="list" class="px-4 py-2 rounded-xl text-xs font-extrabold ${activeTab === "list" ? "bg-teal-700 text-white" : "text-slate-700 hover:bg-slate-100"}">📚 Yarışmalarım (${liveQuizzes.length})</button>
-        <button type="button" data-lq-tab="create" class="px-4 py-2 rounded-xl text-xs font-extrabold ${activeTab === "create" ? "bg-teal-700 text-white" : "text-slate-700 hover:bg-slate-100"}">➕ Yeni Yarışma Oluştur</button>
+      <div class="flex flex-wrap gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs">
+        <button type="button" data-lq-tab="list" class="px-3.5 py-2 rounded-xl text-xs font-extrabold ${activeTab === "list" ? "bg-teal-700 text-white" : "text-slate-700 hover:bg-slate-100"}">📚 Yarışmalarım (${liveQuizzes.length})</button>
+        <button type="button" data-lq-tab="create" class="px-3.5 py-2 rounded-xl text-xs font-extrabold ${activeTab === "create" ? "bg-teal-700 text-white" : "text-slate-700 hover:bg-slate-100"}">➕ Yeni Oluştur</button>
+        <button type="button" data-lq-tab="reports" class="px-3.5 py-2 rounded-xl text-xs font-extrabold ${activeTab === "reports" ? "bg-indigo-700 text-white" : "text-slate-700 hover:bg-slate-100"}">📊 Raporlar (${reportCount})</button>
       </div>
     </div>
     <div id="lq-body"></div>
   `;
 
   root.querySelectorAll("[data-lq-tab]").forEach((btn) => {
-    btn.addEventListener("click", () => {
+    btn.addEventListener("click", async () => {
       activeTab = btn.dataset.lqTab;
       if (activeTab === "create" && !editingQuizId) {
         draftQuestions = [];
+      }
+      if (activeTab === "reports") {
+        setLoading(true, "Yarışma raporları yükleniyor...");
+        try { await fetchLiveRoomReports(); } finally { setLoading(false); }
       }
       renderCurrentView(root);
     });
@@ -398,6 +508,7 @@ function renderCurrentView(root) {
 
   const body = root.querySelector("#lq-body");
   if (activeTab === "create") renderCreateTab(body, root);
+  else if (activeTab === "reports") renderReportsTab(body, root);
   else renderListTab(body, root);
 }
 
@@ -418,7 +529,10 @@ function renderListTab(container, root) {
 
   container.innerHTML = `
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
-      ${liveQuizzes.map((q) => `
+      ${liveQuizzes.map((q) => {
+        const quizRooms = liveRoomReports.filter((r) => r.quizId === q.id || r.title === q.title);
+        const latestRoom = quizRooms[0] || null;
+        return `
         <div class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm flex flex-col justify-between gap-4">
           <div class="space-y-2">
             <div class="flex items-center justify-between gap-2">
@@ -431,20 +545,32 @@ function renderListTab(container, root) {
             <div class="flex flex-wrap gap-1.5 text-xs font-bold">
               <span class="px-2.5 py-1 rounded-lg bg-slate-100 text-slate-700">📋 ${(q.questions || []).length} Soru</span>
               <span class="px-2.5 py-1 rounded-lg bg-teal-50 text-teal-800">🏫 ${(q.assignedClasses || []).join(", ") || "Tüm Sınıflar"}</span>
+              ${quizRooms.length ? `<span class="px-2.5 py-1 rounded-lg bg-indigo-50 text-indigo-800">📊 ${quizRooms.length} Oturum</span>` : ""}
             </div>
           </div>
           <div class="flex flex-wrap gap-2 pt-2 border-t border-slate-100">
-            <button type="button" data-host-quiz="${escapeHtml(q.id)}" class="flex-1 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-black text-xs shadow">🚀 Canlı Oda Aç</button>
+            <button type="button" data-host-quiz="${escapeHtml(q.id)}" class="flex-1 min-w-[130px] py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-black text-xs shadow">🚀 Canlı Oda Aç</button>
+            ${latestRoom ? `<button type="button" data-open-report="${escapeHtml(latestRoom.roomCode)}" class="px-3.5 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-black text-xs shadow">📊 Rapor</button>` : ""}
             <button type="button" data-toggle-solo="${escapeHtml(q.id)}" class="px-3 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-800 font-extrabold text-xs">${q.liveOnly ? "Bireysele Aç" : "Gizle"}</button>
             <button type="button" data-edit-quiz="${escapeHtml(q.id)}" class="px-3 py-2.5 rounded-xl bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-extrabold text-xs">Düzenle</button>
             <button type="button" data-del-quiz="${escapeHtml(q.id)}" class="px-3 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-extrabold text-xs">Sil</button>
           </div>
-        </div>`).join("")}
+        </div>`;
+      }).join("")}
     </div>
   `;
 
   container.querySelectorAll("[data-host-quiz]").forEach((btn) => {
     btn.addEventListener("click", () => startLiveRoom(btn.dataset.hostQuiz, root));
+  });
+
+  container.querySelectorAll("[data-open-report]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectedReportRoomCode = btn.dataset.openReport;
+      reportClassFilter = "ALL";
+      activeTab = "reports";
+      renderCurrentView(root);
+    });
   });
 
   container.querySelectorAll("[data-toggle-solo]").forEach((btn) => {
@@ -484,6 +610,392 @@ function renderListTab(container, root) {
       } catch (err) { showToast(err.message, "err"); } finally { setLoading(false); }
     });
   });
+}
+
+// ============================================================================
+// 📊 YARIŞMA RAPORLARI SEKMESİ
+// ============================================================================
+function renderReportsTab(container, root) {
+  if (!liveRoomReports.length) {
+    container.innerHTML = `
+      <div class="bg-white rounded-3xl p-8 text-center border border-slate-200 space-y-3">
+        <div class="text-4xl">📊</div>
+        <div class="font-black text-slate-900 text-lg">Henüz Canlı Yarışma Kaydı Bulunamadı</div>
+        <p class="text-xs text-slate-500 font-semibold max-w-md mx-auto">Bir canlı yarışma odası açtığınızda katılan öğrenciler, puanlar ve soru bazlı doğruluk oranları otomatik olarak burada raporlanır.</p>
+      </div>`;
+    return;
+  }
+
+  const selectedRoom = liveRoomReports.find((r) => r.roomCode === selectedReportRoomCode) || liveRoomReports[0];
+  selectedReportRoomCode = selectedRoom.roomCode;
+  const stats = computeRoomAnalytics(selectedRoom, reportClassFilter);
+  const top3 = stats.playerStats.slice(0, 3);
+
+  container.innerHTML = `
+    <div class="space-y-5">
+      <!-- OTURUM SEÇİCİ -->
+      <section class="bg-white rounded-3xl p-4 sm:p-5 border border-slate-200 shadow-sm space-y-3">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="font-black text-slate-900 text-sm sm:text-base">🗂️ Yapılan Canlı Yarışma Oturumları (${liveRoomReports.length})</h3>
+          <button id="btn-rep-refresh" type="button" class="px-3 py-1.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 font-extrabold text-xs">↻ Yenile</button>
+        </div>
+        <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2.5 max-h-60 overflow-y-auto pr-1">
+          ${liveRoomReports.map((r) => {
+            const isSel = r.roomCode === selectedRoom.roomCode;
+            const pCount = (r.players || []).length;
+            const statusText = r.active ? "🟢 Açık" : (r.phase === "podium" ? "🏆 Bitti" : "✓ Kapalı");
+            return `
+              <button type="button" data-select-room="${escapeHtml(r.roomCode)}" class="text-left p-3.5 rounded-2xl border-2 transition ${isSel ? "border-indigo-600 bg-indigo-50/70 shadow-xs" : "border-slate-200 bg-slate-50/60 hover:bg-slate-100"}">
+                <div class="flex items-center justify-between gap-1 text-[11px] font-black">
+                  <span class="px-2 py-0.5 rounded-lg ${isSel ? "bg-indigo-600 text-white" : "bg-white text-slate-700 border border-slate-200"}">#${escapeHtml(r.roomCode)}</span>
+                  <span class="text-slate-500">${statusText}</span>
+                </div>
+                <div class="font-black text-sm text-slate-900 mt-1.5 truncate">${escapeHtml(r.title || "Canlı Yarışma")}</div>
+                <div class="flex items-center justify-between text-[11px] font-bold text-slate-500 mt-1">
+                  <span>👥 ${pCount} Öğrenci • 📋 ${(r.questions || []).length || r.totalQuestions || 0} Soru</span>
+                  <span>${escapeHtml(formatDateTr(r.createdAt).split(" ").slice(0, 3).join(" "))}</span>
+                </div>
+              </button>`;
+          }).join("")}
+        </div>
+      </section>
+
+      <!-- SEÇİLİ OTURUM BAŞLIK & AKSİYONLAR -->
+      <section class="bg-white rounded-3xl p-5 sm:p-6 border-2 border-indigo-200 shadow-sm space-y-5">
+        <div class="flex flex-wrap items-start justify-between gap-3">
+          <div>
+            <div class="flex flex-wrap items-center gap-2">
+              <span class="px-2.5 py-1 rounded-full bg-indigo-100 text-indigo-800 text-xs font-black">Oda #${escapeHtml(selectedRoom.roomCode)}</span>
+              <span class="text-xs font-bold text-slate-500">📅 ${escapeHtml(formatDateTr(selectedRoom.createdAt))}</span>
+            </div>
+            <h3 class="text-xl sm:text-2xl font-black text-slate-900 mt-1">${escapeHtml(selectedRoom.title || "Canlı Yarışma")}</h3>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            ${stats.classes.length > 1 ? `
+              <select id="rep-class-filter" class="px-3 py-2 rounded-xl border-2 border-slate-200 bg-white text-xs font-extrabold text-slate-800">
+                <option value="ALL" ${reportClassFilter === "ALL" ? "selected" : ""}>Tüm Sınıflar (${stats.allPlayersCount})</option>
+                ${stats.classes.map((c) => `<option value="${escapeHtml(c)}" ${reportClassFilter === c ? "selected" : ""}>${escapeHtml(c)}</option>`).join("")}
+              </select>` : ""}
+            <button id="btn-rep-copy" type="button" class="px-3.5 py-2 rounded-xl bg-amber-100 hover:bg-amber-200 text-amber-950 font-black text-xs">📋 Özeti Kopyala</button>
+            <button id="btn-rep-csv" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-xs shadow">📥 Excel (CSV)</button>
+            <button id="btn-rep-print" type="button" class="px-3.5 py-2 rounded-xl bg-indigo-700 hover:bg-indigo-800 text-white font-black text-xs shadow">🖨️ Yazdır / PDF</button>
+            <button id="btn-rep-delete" type="button" class="px-3 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 font-black text-xs border border-rose-200">🗑 Sil</button>
+          </div>
+        </div>
+
+        <!-- ÖZET KARTLARI -->
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 text-center">
+          <div class="p-3.5 rounded-2xl bg-slate-50 border border-slate-200">
+            <div class="text-2xl font-black text-slate-900">${stats.playerStats.length}</div>
+            <div class="text-[11px] font-extrabold text-slate-500">Katılan Öğrenci</div>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-teal-50 border border-teal-200">
+            <div class="text-2xl font-black text-teal-800">%${stats.avgPct}</div>
+            <div class="text-[11px] font-extrabold text-teal-700">Ortalama Başarı</div>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-indigo-50 border border-indigo-200">
+            <div class="text-2xl font-black text-indigo-800">${stats.avgScore}</div>
+            <div class="text-[11px] font-extrabold text-indigo-700">Ortalama Puan</div>
+          </div>
+          <div class="p-3.5 rounded-2xl bg-amber-50 border border-amber-200">
+            <div class="text-2xl font-black text-amber-800">${stats.topScore}</div>
+            <div class="text-[11px] font-extrabold text-amber-700">En Yüksek Puan</div>
+          </div>
+        </div>
+
+        <!-- PODYUM -->
+        ${top3.length ? `
+        <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          ${top3.map((p, idx) => {
+            const medal = idx === 0 ? "🥇 1. ŞAMPİYON" : idx === 1 ? "🥈 2. İKİNCİ" : "🥉 3. ÜÇÜNCÜ";
+            const cls = idx === 0
+              ? "bg-gradient-to-br from-amber-50 to-yellow-100 border-amber-300"
+              : idx === 1
+                ? "bg-gradient-to-br from-slate-50 to-slate-100 border-slate-300"
+                : "bg-gradient-to-br from-orange-50 to-amber-50 border-orange-200";
+            return `
+              <div class="p-4 rounded-2xl border-2 ${cls} flex items-center gap-3">
+                <div class="text-3xl shrink-0">${escapeHtml(p.avatar || "🌟")}</div>
+                <div class="min-w-0 flex-1">
+                  <div class="text-[11px] font-black text-slate-600">${medal}</div>
+                  <div class="font-black text-slate-900 truncate">${escapeHtml(p.name)}</div>
+                  <div class="text-xs font-bold text-slate-600">${escapeHtml(p.classId || "")} • ${p.correct}D / ${p.wrong}Y / ${p.blank}B</div>
+                  <div class="text-sm font-black text-teal-800 mt-0.5">${p.score} Puan (%${p.pct})</div>
+                </div>
+              </div>`;
+          }).join("")}
+        </div>` : `<div class="p-6 rounded-2xl bg-slate-50 border border-slate-200 text-center text-sm font-bold text-slate-500">Bu oturuma henüz katılan öğrenci kaydı yok.</div>`}
+
+        <!-- ÖĞRENCİ SIRALAMA TABLOSU -->
+        ${stats.playerStats.length ? `
+        <div class="space-y-2.5">
+          <div class="flex items-center justify-between">
+            <h4 class="font-black text-slate-900 text-base">🏅 Öğrenci Bazlı Sonuç Tablosu</h4>
+            <span class="text-[11px] font-bold text-slate-500">Detay için öğrenciye tıklayın</span>
+          </div>
+          <div class="overflow-x-auto rounded-2xl border border-slate-200">
+            <table class="w-full text-xs sm:text-sm border-collapse">
+              <thead>
+                <tr class="bg-slate-800 text-white text-left">
+                  <th class="p-2.5 text-center w-12">Sıra</th>
+                  <th class="p-2.5">Öğrenci</th>
+                  <th class="p-2.5">Sınıf</th>
+                  <th class="p-2.5 text-center">Doğru</th>
+                  <th class="p-2.5 text-center">Yanlış</th>
+                  <th class="p-2.5 text-center">Boş</th>
+                  <th class="p-2.5 text-center">Başarı</th>
+                  <th class="p-2.5 text-right">Puan</th>
+                  <th class="p-2.5 text-center">Detay</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-200 bg-white font-bold">
+                ${stats.playerStats.map((p, idx) => {
+                  const medal = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `#${idx + 1}`;
+                  const pctCls = p.pct >= 80 ? "bg-emerald-100 text-emerald-800" : p.pct >= 50 ? "bg-amber-100 text-amber-900" : "bg-rose-100 text-rose-800";
+                  return `
+                    <tr class="hover:bg-slate-50 transition">
+                      <td class="p-2.5 text-center font-black">${medal}</td>
+                      <td class="p-2.5 font-black text-slate-900 whitespace-nowrap">${escapeHtml(p.avatar || "🌟")} ${escapeHtml(p.name)}</td>
+                      <td class="p-2.5 text-slate-600 whitespace-nowrap">${escapeHtml(p.classId || "-")}</td>
+                      <td class="p-2.5 text-center text-emerald-700 font-black">${p.correct}</td>
+                      <td class="p-2.5 text-center text-rose-700 font-black">${p.wrong}</td>
+                      <td class="p-2.5 text-center text-amber-700 font-black">${p.blank}</td>
+                      <td class="p-2.5 text-center"><span class="px-2 py-0.5 rounded-lg text-xs font-black ${pctCls}">%${p.pct}</span></td>
+                      <td class="p-2.5 text-right font-black text-teal-800">${p.score}</td>
+                      <td class="p-2.5 text-center">
+                        <button type="button" data-rep-player="${escapeHtml(p.uid)}" class="px-2.5 py-1 rounded-lg bg-indigo-50 hover:bg-indigo-100 text-indigo-800 font-black text-xs">İncele</button>
+                      </td>
+                    </tr>`;
+                }).join("")}
+              </tbody>
+            </table>
+          </div>
+        </div>` : ""}
+
+        <!-- SORU BAZLI ANALİZ -->
+        ${stats.questionStats.length ? `
+        <div class="space-y-2.5 pt-2">
+          <div class="flex items-center justify-between">
+            <h4 class="font-black text-slate-900 text-base">🔎 Soru Bazlı Başarı Analizi</h4>
+            <span class="text-[11px] font-bold text-slate-500">Hangi sorularda zorlanıldı?</span>
+          </div>
+          <div class="space-y-2.5">
+            ${stats.questionStats.map((qs) => {
+              const barCls = qs.pct >= 75 ? "bg-emerald-500" : qs.pct >= 45 ? "bg-amber-500" : "bg-rose-500";
+              const badgeCls = qs.pct >= 75 ? "bg-emerald-100 text-emerald-800" : qs.pct >= 45 ? "bg-amber-100 text-amber-900" : "bg-rose-100 text-rose-800";
+              return `
+                <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                  <div class="flex flex-wrap items-center justify-between gap-2">
+                    <span class="font-black text-sm text-slate-900">Soru ${qs.number}: <span class="font-bold text-slate-700">${escapeHtml(qs.stem)}</span></span>
+                    <span class="px-2.5 py-1 rounded-full text-xs font-black shrink-0 ${badgeCls}">%${qs.pct} Doğru (${qs.correctCnt}/${stats.playerStats.length})</span>
+                  </div>
+                  <div class="w-full h-2.5 bg-slate-200 rounded-full overflow-hidden">
+                    <div class="h-full ${barCls}" style="width:${Math.max(2, qs.pct)}%"></div>
+                  </div>
+                  <div class="flex flex-wrap gap-1.5 text-xs font-bold pt-0.5">
+                    ${["A", "B", "C", "D"].map((l) => {
+                      const isCor = qs.correctOption === l;
+                      return `<span class="px-2.5 py-1 rounded-lg border ${isCor ? "bg-emerald-100 border-emerald-400 text-emerald-900 font-black" : "bg-white border-slate-200 text-slate-600"}">${l}: ${qs.dist[l]} kişi ${isCor ? "✓" : ""}</span>`;
+                    }).join("")}
+                    <span class="px-2.5 py-1 rounded-lg bg-amber-50 border border-amber-200 text-amber-900">Boş: ${qs.blankCnt} kişi</span>
+                  </div>
+                </div>`;
+            }).join("")}
+          </div>
+        </div>` : ""}
+      </section>
+    </div>
+  `;
+
+  // Event listeners
+  container.querySelector("#btn-rep-refresh")?.addEventListener("click", async () => {
+    setLoading(true, "Raporlar yenileniyor...");
+    try { await fetchLiveRoomReports(); } finally { setLoading(false); }
+    renderCurrentView(root);
+  });
+
+  container.querySelectorAll("[data-select-room]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      selectedReportRoomCode = btn.dataset.selectRoom;
+      reportClassFilter = "ALL";
+      renderReportsTab(container, root);
+    });
+  });
+
+  container.querySelector("#rep-class-filter")?.addEventListener("change", (e) => {
+    reportClassFilter = e.target.value;
+    renderReportsTab(container, root);
+  });
+
+  container.querySelectorAll("[data-rep-player]").forEach((btn) => {
+    btn.addEventListener("click", () => {
+      const p = stats.playerStats.find((x) => x.uid === btn.dataset.repPlayer);
+      if (!p) return;
+      openPlayerReportModal(selectedRoom, p);
+    });
+  });
+
+  container.querySelector("#btn-rep-copy")?.addEventListener("click", () => {
+    const lines = [
+      `🏆 ${selectedRoom.title || "Canlı Yarışma"} — Sonuç Özeti`,
+      `📅 ${formatDateTr(selectedRoom.createdAt)} | 👥 ${stats.playerStats.length} Öğrenci | 📊 Ortalama Başarı: %${stats.avgPct}`,
+      ""
+    ];
+    stats.playerStats.slice(0, 10).forEach((p, idx) => {
+      const m = idx === 0 ? "🥇" : idx === 1 ? "🥈" : idx === 2 ? "🥉" : `${idx + 1}.`;
+      lines.push(`${m} ${p.name} (${p.classId || "-"}) — ${p.score} Puan (${p.correct}D / ${p.wrong}Y / ${p.blank}B • %${p.pct})`);
+    });
+    copyToClipboard(lines.join("\n"), "Yarışma sonuç özeti panoya kopyalandı!");
+  });
+
+  container.querySelector("#btn-rep-csv")?.addEventListener("click", () => {
+    const headers = ["Sıra", "Ad Soyad", "Sınıf", "Puan", "Doğru", "Yanlış", "Boş", "Başarı (%)"];
+    const rows = stats.playerStats.map((p, i) => [i + 1, p.name, p.classId || "-", p.score, p.correct, p.wrong, p.blank, p.pct]);
+    downloadCsv(`canli-yarisma-${selectedRoom.roomCode}.csv`, headers, rows);
+    showToast("CSV (Excel) raporu indirildi.");
+  });
+
+  container.querySelector("#btn-rep-print")?.addEventListener("click", () => {
+    printLiveQuizReport(selectedRoom, stats);
+  });
+
+  container.querySelector("#btn-rep-delete")?.addEventListener("click", async () => {
+    if (!confirm(`#${selectedRoom.roomCode} kodlu oturumun rapor kaydını kalıcı olarak silmek istiyor musunuz?`)) return;
+    setLoading(true, "Oturum kaydı siliniyor...");
+    try {
+      const pSnap = await getDocs(collection(db, "liveRooms", selectedRoom.roomCode, "players"));
+      await Promise.all(pSnap.docs.map((d) => deleteDoc(d.ref)));
+      await deleteDoc(doc(db, "liveRooms", selectedRoom.roomCode));
+      selectedReportRoomCode = null;
+      await fetchLiveRoomReports();
+      showToast("Oturum raporu silindi.");
+      renderCurrentView(root);
+    } catch (err) {
+      showToast("Silme hatası: " + err.message, "err");
+    } finally {
+      setLoading(false);
+    }
+  });
+}
+
+function openPlayerReportModal(room, player) {
+  const qs = Array.isArray(room.questions) ? room.questions : [];
+  const ansMap = player.answers || {};
+  const html = `
+    <div class="space-y-4">
+      <div class="p-4 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-sm">
+        <div>
+          <div class="font-black text-slate-900 text-base">${escapeHtml(player.avatar || "🌟")} ${escapeHtml(player.name)}</div>
+          <div class="text-xs font-bold text-slate-500">${escapeHtml(player.classId || "-")} • ${escapeHtml(room.title || "")}</div>
+        </div>
+        <div class="flex gap-2 text-xs font-black">
+          <span class="px-2.5 py-1 rounded-xl bg-teal-100 text-teal-900">${player.score} Puan</span>
+          <span class="px-2.5 py-1 rounded-xl bg-emerald-100 text-emerald-800">${player.correct}D</span>
+          <span class="px-2.5 py-1 rounded-xl bg-rose-100 text-rose-800">${player.wrong}Y</span>
+          <span class="px-2.5 py-1 rounded-xl bg-amber-100 text-amber-900">${player.blank}B</span>
+        </div>
+      </div>
+      <div class="space-y-2.5">
+        ${qs.map((q, idx) => {
+          const a = ansMap[String(idx)];
+          const isBlank = !a || !a.option;
+          const isCor = !isBlank && a.isCorrect;
+          const wrapCls = isBlank ? "border-amber-200 bg-amber-50/50" : (isCor ? "border-emerald-200 bg-emerald-50/50" : "border-rose-200 bg-rose-50/50");
+          const status = isBlank ? "○ Boş" : (isCor ? `✓ Doğru (+${a.earned || 0})` : "✕ Yanlış");
+          return `
+            <div class="p-3.5 rounded-2xl border-2 ${wrapCls} text-xs sm:text-sm space-y-1">
+              <div class="flex items-center justify-between gap-2 font-black">
+                <span>Soru ${idx + 1}</span>
+                <span>${status}</span>
+              </div>
+              <div class="font-bold text-slate-900">${escapeHtml(q.stem)}</div>
+              <div class="text-xs text-slate-700 font-semibold">
+                Öğrencinin Cevabı: <strong>${isBlank ? "Boş" : `${escapeHtml(a.option)}) ${escapeHtml(q.options?.[a.option] || "")}`}</strong>
+                • Doğru Cevap: <strong class="text-emerald-800">${escapeHtml(q.correctOption)}) ${escapeHtml(q.options?.[q.correctOption] || "")}</strong>
+              </div>
+              ${a?.bonusNote ? `<div class="text-[11px] font-black text-indigo-700">✨ ${escapeHtml(a.bonusNote)}</div>` : ""}
+            </div>`;
+        }).join("")}
+      </div>
+    </div>`;
+  openModal(`📊 ${player.name} – Canlı Yarışma Detayı`, html);
+}
+
+function printLiveQuizReport(room, stats) {
+  const html = `
+    <div style="font-family:'Nunito',sans-serif; color:#0f172a;">
+      <div style="border-bottom:3px solid #0f766e; padding-bottom:10px; margin-bottom:14px; display:flex; justify-content:space-between; align-items:flex-end;">
+        <div>
+          <div style="font-size:11px; font-weight:800; color:#0f766e; letter-spacing:1px;">${escapeHtml(PLATFORM_TITLE)}</div>
+          <h1 style="margin:4px 0 0; font-size:20px; font-weight:900;">CANLI YARIŞMA SONUÇ RAPORU</h1>
+          <div style="font-size:13px; font-weight:700; color:#334155; margin-top:2px;">${escapeHtml(room.title || "")} (Oda #${escapeHtml(room.roomCode)})</div>
+        </div>
+        <div style="text-align:right; font-size:11px; font-weight:700; color:#475569;">
+          <div>Tarih: ${escapeHtml(formatDateTr(room.createdAt))}</div>
+          <div>Sınıf Filtresi: ${escapeHtml(reportClassFilter === "ALL" ? "Tümü" : reportClassFilter)}</div>
+        </div>
+      </div>
+
+      <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:8px; margin-bottom:14px; text-align:center;">
+        <div style="border:1px solid #cbd5e1; border-radius:10px; padding:8px;"><div style="font-size:18px; font-weight:900;">${stats.playerStats.length}</div><div style="font-size:10px; font-weight:700; color:#64748b;">Katılımcı</div></div>
+        <div style="border:1px solid #cbd5e1; border-radius:10px; padding:8px;"><div style="font-size:18px; font-weight:900; color:#0f766e;">%${stats.avgPct}</div><div style="font-size:10px; font-weight:700; color:#64748b;">Ort. Başarı</div></div>
+        <div style="border:1px solid #cbd5e1; border-radius:10px; padding:8px;"><div style="font-size:18px; font-weight:900; color:#3730a3;">${stats.avgScore}</div><div style="font-size:10px; font-weight:700; color:#64748b;">Ort. Puan</div></div>
+        <div style="border:1px solid #cbd5e1; border-radius:10px; padding:8px;"><div style="font-size:18px; font-weight:900; color:#b45309;">${stats.topScore}</div><div style="font-size:10px; font-weight:700; color:#64748b;">En Yüksek Puan</div></div>
+      </div>
+
+      <h2 style="font-size:14px; font-weight:900; margin:12px 0 6px;">Öğrenci Sıralama Tablosu</h2>
+      <table style="width:100%; border-collapse:collapse; font-size:11px; margin-bottom:16px;">
+        <thead>
+          <tr style="background:#0f766e; color:#fff;">
+            <th style="padding:6px; border:1px solid #0f766e;">Sıra</th>
+            <th style="padding:6px; border:1px solid #0f766e; text-align:left;">Ad Soyad</th>
+            <th style="padding:6px; border:1px solid #0f766e;">Sınıf</th>
+            <th style="padding:6px; border:1px solid #0f766e;">Doğru</th>
+            <th style="padding:6px; border:1px solid #0f766e;">Yanlış</th>
+            <th style="padding:6px; border:1px solid #0f766e;">Boş</th>
+            <th style="padding:6px; border:1px solid #0f766e;">Başarı</th>
+            <th style="padding:6px; border:1px solid #0f766e; text-align:right;">Puan</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${stats.playerStats.map((p, i) => `
+            <tr style="background:${i % 2 === 0 ? "#ffffff" : "#f8fafc"};">
+              <td style="padding:5px 6px; border:1px solid #cbd5e1; text-align:center; font-weight:800;">${i + 1}</td>
+              <td style="padding:5px 6px; border:1px solid #cbd5e1; font-weight:800;">${escapeHtml(p.name)}</td>
+              <td style="padding:5px 6px; border:1px solid #cbd5e1; text-align:center;">${escapeHtml(p.classId || "-")}</td>
+              <td style="padding:5px 6px; border:1px solid #cbd5e1; text-align:center; color:#047857; font-weight:800;">${p.correct}</td>
+              <td style="padding:5px 6px; border:1px solid #cbd5e1; text-align:center; color:#be123c; font-weight:800;">${p.wrong}</td>
+              <td style="padding:5px 6px; border:1px solid #cbd5e1; text-align:center; color:#b45309; font-weight:800;">${p.blank}</td>
+              <td style="padding:5px 6px; border:1px solid #cbd5e1; text-align:center; font-weight:800;">%${p.pct}</td>
+              <td style="padding:5px 6px; border:1px solid #cbd5e1; text-align:right; font-weight:900; color:#0f766e;">${p.score}</td>
+            </tr>`).join("")}
+        </tbody>
+      </table>
+
+      <h2 style="font-size:14px; font-weight:900; margin:12px 0 6px;">Soru Bazlı Analiz</h2>
+      <table style="width:100%; border-collapse:collapse; font-size:11px;">
+        <thead>
+          <tr style="background:#334155; color:#fff;">
+            <th style="padding:6px; border:1px solid #334155; width:36px;">No</th>
+            <th style="padding:6px; border:1px solid #334155; text-align:left;">Soru</th>
+            <th style="padding:6px; border:1px solid #334155; width:50px;">Doğru</th>
+            <th style="padding:6px; border:1px solid #334155; width:130px;">Dağılım (A/B/C/D/Boş)</th>
+            <th style="padding:6px; border:1px solid #334155; width:65px;">Başarı</th>
+          </tr>
+        </thead>
+        <tbody>
+          ${stats.questionStats.map((qs, i) => `
+            <tr style="background:${i % 2 === 0 ? "#ffffff" : "#f8fafc"};">
+              <td style="padding:5px 6px; border:1px solid #cbd5e1; text-align:center; font-weight:800;">${qs.number}</td>
+              <td style="padding:5px 6px; border:1px solid #cbd5e1;">${escapeHtml(qs.stem)}</td>
+              <td style="padding:5px 6px; border:1px solid #cbd5e1; text-align:center; font-weight:900; color:#047857;">${escapeHtml(qs.correctOption)}</td>
+              <td style="padding:5px 6px; border:1px solid #cbd5e1; text-align:center;">${qs.dist.A} / ${qs.dist.B} / ${qs.dist.C} / ${qs.dist.D} / ${qs.blankCnt}</td>
+              <td style="padding:5px 6px; border:1px solid #cbd5e1; text-align:center; font-weight:900;">%${qs.pct}</td>
+            </tr>`).join("")}
+        </tbody>
+      </table>
+    </div>`;
+  triggerPrintHtml(html);
 }
 
 function renderCreateTab(container, root) {
@@ -947,7 +1459,8 @@ function renderHostControlView(root) {
             ${d.phase === "leaderboard" ? `
               <button id="btn-host-next" type="button" class="px-6 py-3 rounded-2xl bg-teal-700 hover:bg-teal-800 text-white font-black text-sm shadow">
                 ${qIdx + 1 >= d.totalQuestions ? "🏆 Final Podyumunu Aç →" : `Sonraki Soru (${qIdx + 2}/${d.totalQuestions}) →`}
-              </button>` : ""}
+              </button>` : `
+              <button id="btn-host-open-report" type="button" class="px-5 py-3 rounded-2xl bg-indigo-700 hover:bg-indigo-800 text-white font-black text-sm shadow">📊 Detaylı Raporu Aç & PDF →</button>`}
           </div>
           <div class="space-y-2.5">
             ${hostPlayers.slice(0, 15).map((p, idx) => {
@@ -1004,10 +1517,25 @@ function renderHostControlView(root) {
   });
   root.querySelector("#btn-close-room")?.addEventListener("click", async () => {
     if (!confirm("Canlı odayı kapatmak istiyor musunuz?")) return;
+    const finishedCode = hostRoomCode;
     try { await updateDoc(doc(db, "liveRooms", hostRoomCode), { active: false }); } catch {}
     stopHostListeners();
     hostRoomCode = null; hostRoomData = null; hostPlayers = [];
-    activeTab = "list";
+    selectedReportRoomCode = finishedCode;
+    reportClassFilter = "ALL";
+    await fetchLiveRoomReports();
+    activeTab = "reports";
+    renderCurrentView(root);
+  });
+  root.querySelector("#btn-host-open-report")?.addEventListener("click", async () => {
+    const finishedCode = hostRoomCode;
+    try { await updateDoc(doc(db, "liveRooms", hostRoomCode), { active: false }); } catch {}
+    stopHostListeners();
+    hostRoomCode = null; hostRoomData = null; hostPlayers = [];
+    selectedReportRoomCode = finishedCode;
+    reportClassFilter = "ALL";
+    await fetchLiveRoomReports();
+    activeTab = "reports";
     renderCurrentView(root);
   });
   root.querySelector("#btn-host-start")?.addEventListener("click", pushNextQuestion);
