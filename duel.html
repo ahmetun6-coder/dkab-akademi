@@ -56,6 +56,18 @@
 
     <!-- VIEW 1: ARENA HOME -->
     <section id="v-arena" class="hidden space-y-5 animate-pop">
+      <!-- RESUME PAUSED BATTLE BANNER -->
+      <div id="resume-battle-banner" class="hidden p-4 rounded-3xl bg-gradient-to-r from-amber-500/25 via-orange-500/25 to-rose-500/25 border-2 border-amber-400 shadow-xl flex flex-wrap items-center justify-between gap-3">
+        <div class="min-w-0">
+          <div class="font-black text-amber-300 text-sm sm:text-base">💾 Yarım Kalan Düellon Var!</div>
+          <div id="resume-battle-info" class="text-xs font-bold text-slate-200 mt-0.5"></div>
+        </div>
+        <div class="flex items-center gap-2 shrink-0">
+          <button id="btn-resume-battle" type="button" class="px-4 py-2 rounded-xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-xs shadow">▶ Devam Et</button>
+          <button id="btn-discard-battle" type="button" class="px-3 py-2 rounded-xl bg-rose-500/25 hover:bg-rose-500/40 text-rose-200 border border-rose-400/40 font-black text-xs">🗑️ İptal</button>
+        </div>
+      </div>
+
       <!-- PLAYER PROFILE & RANK BANNER -->
       <div id="profile-banner" class="rounded-3xl p-4 sm:p-5 border-2 border-amber-400/50 bg-gradient-to-br from-slate-800/90 to-indigo-950/90 shadow-xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div class="flex items-center gap-3.5 min-w-0">
@@ -152,6 +164,7 @@
           <button id="btl-jk-50" type="button" class="px-2.5 py-1.5 rounded-xl bg-sky-600 hover:bg-sky-500 disabled:opacity-35 text-white font-black text-xs">✂️ %50</button>
           <button id="btl-jk-shield" type="button" class="px-2.5 py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-35 text-white font-black text-xs">🛡️ Kalkan</button>
           <span class="px-3 py-1 rounded-xl bg-rose-600 text-white font-black text-sm">⏱ <span id="btl-timer">15</span></span>
+          <button id="btn-btl-exit" type="button" title="Maçtan Çık" class="px-2.5 py-1.5 rounded-xl bg-rose-500/25 hover:bg-rose-600 text-rose-200 hover:text-white border border-rose-400/40 font-black text-xs transition">🚪 Çık</button>
         </div>
       </div>
 
@@ -210,6 +223,22 @@
         <button id="btn-cmp-close" type="button" class="w-9 h-9 rounded-xl bg-white/10 hover:bg-white/20 text-white font-black shrink-0">✕</button>
       </div>
       <div id="cmp-body" class="p-5 overflow-y-auto space-y-3 flex-1"></div>
+    </div>
+  </div>
+
+  <!-- BATTLE EXIT OPTIONS MODAL -->
+  <div id="battle-exit-modal" class="hidden fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-slate-900 border-2 border-amber-400/60 rounded-3xl max-w-sm w-full p-6 text-center space-y-4 shadow-2xl animate-pop">
+      <div class="text-4xl">🚪</div>
+      <h3 class="text-xl font-black text-amber-300">Maçtan Çıkmak İstiyor musun?</h3>
+      <p class="text-xs sm:text-sm text-slate-300 font-semibold leading-relaxed">
+        Süre şu an duraklatıldı. İstersen kaldığın yeri kaydedip sonra devam edebilir veya maçtan tamamen çıkabilirsin.
+      </p>
+      <div class="flex flex-col gap-2.5 pt-1">
+        <button id="btn-ex-continue" type="button" class="w-full py-3 rounded-2xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-black text-sm shadow">▶ Maça Devam Et</button>
+        <button id="btn-ex-pause" type="button" class="w-full py-3 rounded-2xl bg-amber-400 hover:bg-amber-300 text-slate-950 font-black text-sm shadow">💾 Kaydet ve Arenaya Dön</button>
+        <button id="btn-ex-quit" type="button" class="w-full py-2.5 rounded-2xl bg-rose-600/25 hover:bg-rose-600 text-rose-200 hover:text-white border border-rose-400/40 font-black text-xs transition">🏳️ Maçı İptal Et ve Tamamen Çık</button>
+      </div>
     </div>
   </div>
 
@@ -389,20 +418,70 @@
       $("btn-duel-fwd").disabled = !duelFwdView || duelFwdView === currentView;
     }
 
+    let exitTargetAfterQuit = "arena"; // "arena" | "panel"
+    let battlePausedByModal = false;
+
+    function openBattleExitModal(target = "arena") {
+      if (!battle || currentView !== "v-battle") return;
+      exitTargetAfterQuit = target;
+      battlePausedByModal = true;
+      if (battleTimerInt) { clearInterval(battleTimerInt); battleTimerInt = null; }
+      // Kalan süreyi dondur
+      if (!battle.answeredCur && battle.qStartedAt) {
+        const elapsed = Math.floor((Date.now() - battle.qStartedAt) / 1000);
+        battle.qRemainingSec = Math.max(1, (battle.qCurrentLimit || battle.timePerQuestion) - elapsed);
+      }
+      saveBattleDraft(false);
+      $("battle-exit-modal").classList.remove("hidden");
+    }
+
+    function resumeBattleAfterModal() {
+      $("battle-exit-modal").classList.add("hidden");
+      if (!battle || !battlePausedByModal) return;
+      battlePausedByModal = false;
+      if (!battle.answeredCur) {
+        startBattleCountdown(battle.qRemainingSec || battle.timePerQuestion);
+      }
+    }
+
+    $("btn-btl-exit").addEventListener("click", () => openBattleExitModal("arena"));
+    $("btn-ex-continue").addEventListener("click", resumeBattleAfterModal);
+    $("btn-ex-pause").addEventListener("click", () => {
+      $("battle-exit-modal").classList.add("hidden");
+      battlePausedByModal = false;
+      if (battleTimerInt) { clearInterval(battleTimerInt); battleTimerInt = null; }
+      saveBattleDraft(true);
+      battle = null;
+      if (exitTargetAfterQuit === "panel") {
+        window.location.href = "index.html";
+        return;
+      }
+      showView("v-arena");
+      renderArena();
+      showToast("💾 Düellon kaydedildi, istediğin zaman devam edebilirsin!");
+    });
+    $("btn-ex-quit").addEventListener("click", () => {
+      $("battle-exit-modal").classList.add("hidden");
+      battlePausedByModal = false;
+      if (battleTimerInt) { clearInterval(battleTimerInt); battleTimerInt = null; }
+      clearBattleDraft();
+      battle = null;
+      if (exitTargetAfterQuit === "panel") {
+        window.location.href = "index.html";
+        return;
+      }
+      showView("v-arena");
+      renderArena();
+      showToast("Maç iptal edildi.");
+    });
+
     function handleDuelBack() {
+      if (!$("battle-exit-modal").classList.contains("hidden")) { resumeBattleAfterModal(); return; }
       if (!$("avatar-modal").classList.contains("hidden")) { $("avatar-modal").classList.add("hidden"); return; }
       if (!$("compare-modal").classList.contains("hidden")) { $("compare-modal").classList.add("hidden"); return; }
       if (currentView === "v-battle" && battle) {
-        const ok = confirm("Düello devam ediyor! Çıkarsan kaldığın yer kaydedilir ama süre işler. Çıkmak istiyor musun?");
-        if (!ok) {
-          try { history.pushState({ duelBattle: true }, ""); } catch {}
-          return;
-        }
-        clearInterval(battleTimerInt); battleTimerInt = null;
-        saveBattleDraft();
-        battle = null;
-        showView("v-arena");
-        renderArena();
+        openBattleExitModal("arena");
+        try { history.pushState({ duelBattle: true }, ""); } catch {}
         return;
       }
       if (currentView === "v-result") {
@@ -424,23 +503,30 @@
     });
     $("btn-duel-panel").addEventListener("click", (e) => {
       if (currentView === "v-battle" && battle) {
-        if (!confirm("Düello devam ediyor! Ana Panele dönmek istiyor musun?")) e.preventDefault();
-        else saveBattleDraft();
+        e.preventDefault();
+        openBattleExitModal("panel");
       }
     });
 
     try { history.pushState({ duelBase: true }, ""); } catch {}
     window.addEventListener("popstate", () => {
+      if (!$("battle-exit-modal").classList.contains("hidden")) { resumeBattleAfterModal(); try { history.pushState({ duelBattle: true }, ""); } catch {} return; }
       if (!$("avatar-modal").classList.contains("hidden")) { $("avatar-modal").classList.add("hidden"); try { history.pushState({ duelBase: true }, ""); } catch {} return; }
       if (!$("compare-modal").classList.contains("hidden")) { $("compare-modal").classList.add("hidden"); try { history.pushState({ duelBase: true }, ""); } catch {} return; }
       if (currentView === "v-battle" || currentView === "v-result") { handleDuelBack(); return; }
       window.location.href = "index.html";
     });
-    window.addEventListener("beforeunload", (e) => {
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "hidden" && currentView === "v-battle" && battle) {
+        saveBattleDraft(false);
+      }
+    });
+    window.addEventListener("pagehide", () => {
+      if (currentView === "v-battle" && battle) saveBattleDraft(false);
+    });
+    window.addEventListener("beforeunload", () => {
       if (currentView === "v-battle" && battle) {
-        saveBattleDraft();
-        e.preventDefault();
-        e.returnValue = "";
+        saveBattleDraft(false);
       }
     });
 
@@ -500,19 +586,93 @@
       try { localStorage.setItem(getDailyCounterKey(tag), String(getDailyCount(tag) + 1)); } catch {}
     }
 
-    // Battle draft auto-save/resume
-    function getBattleDraftKey() { return student ? `dkab_duel_draft_${student.uid}` : null; }
-    function saveBattleDraft() {
-      const k = getBattleDraftKey();
-      if (!k || !battle) return;
+    // Arena UI state persistence (keeps active tab/filters on page refresh)
+    function saveArenaUiState() {
       try {
-        localStorage.setItem(k, JSON.stringify({ ...battle, savedAt: Date.now() }));
+        sessionStorage.setItem("dkab_duel_ui_state", JSON.stringify({
+          arenaTab, oppClassFilter, selectedSubject, leaderClassFilter
+        }));
       } catch {}
     }
+    function restoreArenaUiState() {
+      try {
+        const raw = sessionStorage.getItem("dkab_duel_ui_state");
+        if (!raw) return;
+        const s = JSON.parse(raw);
+        if (s.arenaTab) arenaTab = s.arenaTab;
+        if (s.oppClassFilter) oppClassFilter = s.oppClassFilter;
+        if (s.selectedSubject) selectedSubject = s.selectedSubject;
+        if (s.leaderClassFilter) leaderClassFilter = s.leaderClassFilter;
+      } catch {}
+    }
+
+    // Battle draft auto-save/resume (localStorage + sessionStorage)
+    function getBattleDraftKey() { return student ? `dkab_duel_draft_${student.uid}` : null; }
+    function saveBattleDraft(paused = false) {
+      const k = getBattleDraftKey();
+      if (!k || !battle) return;
+      let remSec = Number(battle.qRemainingSec || battle.timePerQuestion || 15);
+      if (!battle.answeredCur && !battlePausedByModal && battle.qStartedAt) {
+        const elapsed = Math.floor((Date.now() - battle.qStartedAt) / 1000);
+        remSec = Math.max(1, (battle.qCurrentLimit || battle.timePerQuestion) - elapsed);
+      }
+      const payload = JSON.stringify({
+        ...battle,
+        qRemainingSec: remSec,
+        paused: Boolean(paused),
+        savedAt: Date.now()
+      });
+      try { sessionStorage.setItem("dkab_duel_draft_sess", payload); } catch {}
+      try { localStorage.setItem(k, payload); } catch {}
+    }
+    function loadBattleDraft() {
+      const k = getBattleDraftKey();
+      let raw = null;
+      try { raw = sessionStorage.getItem("dkab_duel_draft_sess"); } catch {}
+      if (!raw && k) {
+        try { raw = localStorage.getItem(k); } catch {}
+      }
+      if (!raw) return null;
+      try {
+        const parsed = JSON.parse(raw);
+        if (!parsed || !Array.isArray(parsed.questions) || !parsed.questions.length) return null;
+        if (parsed.savedAt && (Date.now() - parsed.savedAt) > 24 * 60 * 60 * 1000) {
+          clearBattleDraft();
+          return null;
+        }
+        return parsed;
+      } catch { return null; }
+    }
     function clearBattleDraft() {
+      try { sessionStorage.removeItem("dkab_duel_draft_sess"); } catch {}
       const k = getBattleDraftKey();
       if (!k) return;
       try { localStorage.removeItem(k); } catch {}
+    }
+    function resumeSavedBattle(draft) {
+      if (!draft || !Array.isArray(draft.questions) || !draft.questions.length) return false;
+      battle = {
+        ...draft,
+        paused: false
+      };
+      if (battle.answeredCur) {
+        battle.qIdx = Number(battle.qIdx || 0) + 1;
+        battle.answeredCur = false;
+        battle.qRemainingSec = battle.timePerQuestion || 15;
+      }
+      if (battle.qIdx >= battle.questions.length) {
+        showView("v-battle");
+        finishBattle();
+        return true;
+      }
+      const rem = Math.max(5, Math.min(battle.timePerQuestion || 15, Number(battle.qRemainingSec || battle.timePerQuestion || 15)));
+      showView("v-battle");
+      renderBattleQuestion({
+        resumeRemainingSec: rem,
+        preserveJokersState: true
+      });
+      showToast(`💾 Kaldığın yerden devam: Soru ${battle.qIdx + 1}/${battle.questions.length}`);
+      return true;
     }
 
     // INIT
@@ -571,8 +731,14 @@
         }
 
         await refreshArenaData();
-        showView("v-arena");
-        renderArena();
+        restoreArenaUiState();
+        const savedDraft = loadBattleDraft();
+        if (savedDraft && !savedDraft.paused) {
+          resumeSavedBattle(savedDraft);
+        } else {
+          showView("v-arena");
+          renderArena();
+        }
       } catch (err) {
         console.error(err);
         $("v-loading-msg").innerHTML = `Bağlantı veya yetki hatası: ${escapeHtml(err.message)}<br><span class="text-xs text-slate-400">Öğretmeninin Firestore kurallarını güncellediğinden emin ol.</span>`;
@@ -609,6 +775,18 @@
 
     function renderArena() {
       if (!myProfile) return;
+      saveArenaUiState();
+      const pausedDraft = loadBattleDraft();
+      const resBanner = $("resume-battle-banner");
+      if (resBanner) {
+        if (pausedDraft && Array.isArray(pausedDraft.questions) && pausedDraft.qIdx < pausedDraft.questions.length) {
+          const nextQ = Math.min(pausedDraft.questions.length, (pausedDraft.answeredCur ? pausedDraft.qIdx + 1 : pausedDraft.qIdx) + 1);
+          $("resume-battle-info").textContent = `Rakip: ${pausedDraft.opponent?.fullName || "Rakip"} • Soru ${nextQ}/${pausedDraft.questions.length} • ${pausedDraft.score || 0} Puan`;
+          resBanner.classList.remove("hidden");
+        } else {
+          resBanner.classList.add("hidden");
+        }
+      }
       const rk = getRankInfo(myProfile.cups || 0);
       $("me-avatar").textContent = myProfile.avatar || "🦖";
       $("btn-open-avatar").className = `relative w-16 h-16 sm:w-18 sm:h-18 rounded-2xl flex items-center justify-center text-4xl shadow-lg border-2 shrink-0 hover:scale-105 transition ${getFrameCls(myProfile.frame)}`;
@@ -643,8 +821,20 @@
     document.querySelectorAll(".atab-btn").forEach((b) => {
       b.addEventListener("click", async () => {
         arenaTab = b.dataset.atab;
+        saveArenaUiState();
         renderArena();
       });
+    });
+
+    $("btn-resume-battle")?.addEventListener("click", () => {
+      const d = loadBattleDraft();
+      if (d) resumeSavedBattle(d);
+    });
+    $("btn-discard-battle")?.addEventListener("click", () => {
+      if (!confirm("Yarım kalan düelloyu silmek istediğine emin misin?")) return;
+      clearBattleDraft();
+      renderArena();
+      showToast("Yarım kalan düello temizlendi.");
     });
 
     function renderChallengeTab(body) {
@@ -1000,16 +1190,39 @@
       renderBattleQuestion();
     }
 
-    function renderBattleQuestion() {
+    function startBattleCountdown(secondsLimit) {
+      if (battleTimerInt) { clearInterval(battleTimerInt); battleTimerInt = null; }
+      if (!battle || battle.answeredCur) return;
+      const limit = Math.max(1, Number(secondsLimit || battle.timePerQuestion || 15));
+      battle.qCurrentLimit = limit;
+      battle.qStartedAt = Date.now();
+      battle.qRemainingSec = limit;
+      let lastTick = -1;
+      $("btl-timer").textContent = String(limit);
+      battleTimerInt = setInterval(() => {
+        if (!battle || battle.answeredCur || battlePausedByModal) return;
+        const left = Math.max(0, limit - Math.floor((Date.now() - battle.qStartedAt) / 1000));
+        battle.qRemainingSec = left;
+        $("btl-timer").textContent = String(left);
+        if (left > 0 && left <= 5 && left !== lastTick) { lastTick = left; playSfx("tick"); }
+        if (left <= 0) {
+          clearInterval(battleTimerInt); battleTimerInt = null;
+          submitBattleAnswer(null);
+        }
+      }, 250);
+    }
+
+    function renderBattleQuestion(opts = {}) {
       if (!battle) return;
       if (battle.qIdx >= battle.questions.length) {
         finishBattle();
         return;
       }
       const q = battle.questions[battle.qIdx];
-      battle.activeShield = false;
-      battle.eliminated = [];
-      battle.qStartedAt = Date.now();
+      if (!opts.preserveJokersState) {
+        battle.activeShield = false;
+        battle.eliminated = [];
+      }
       battle.answeredCur = false;
 
       $("btl-me-av").textContent = myProfile.avatar || "🦖";
@@ -1037,21 +1250,9 @@
       $("btl-feedback").classList.add("hidden");
 
       renderBattleOptions(q, null);
-
-      if (battleTimerInt) clearInterval(battleTimerInt);
-      const limit = battle.timePerQuestion;
-      let lastTick = -1;
-      $("btl-timer").textContent = String(limit);
-      battleTimerInt = setInterval(() => {
-        if (!battle || battle.answeredCur) return;
-        const left = Math.max(0, limit - Math.floor((Date.now() - battle.qStartedAt) / 1000));
-        $("btl-timer").textContent = String(left);
-        if (left > 0 && left <= 5 && left !== lastTick) { lastTick = left; playSfx("tick"); }
-        if (left <= 0) {
-          clearInterval(battleTimerInt); battleTimerInt = null;
-          submitBattleAnswer(null);
-        }
-      }, 250);
+      const startSec = opts.resumeRemainingSec || battle.timePerQuestion;
+      startBattleCountdown(startSec);
+      saveBattleDraft(false);
     }
 
     function renderBattleOptions(q, chosenOpt) {
@@ -1093,6 +1294,7 @@
       battle.jokers.fifty = false;
       $("btl-jk-50").disabled = true;
       renderBattleOptions(q, null);
+      saveBattleDraft(false);
     });
 
     $("btl-jk-shield").addEventListener("click", () => {
@@ -1100,6 +1302,7 @@
       battle.jokers.shield = false;
       battle.activeShield = true;
       $("btl-jk-shield").disabled = true;
+      saveBattleDraft(false);
       showToast("🛡️ Seri Kalkanı aktif!");
     });
 
