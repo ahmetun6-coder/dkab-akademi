@@ -494,6 +494,10 @@
     }
 
     $("btn-logout").addEventListener("click", async () => {
+      if (state.activeTest && !$("view-exam").classList.contains("hidden")) {
+        saveExamDraft();
+        if (!confirm("Sınav devam ediyor! Çıkış yapmak istediğine emin misin?\n(İşaretlediğin cevaplar taslak olarak kaydedildi.)")) return;
+      }
       if (state.timerInterval) clearInterval(state.timerInterval);
       if (auth) await signOut(auth);
       state.student = null; showView("view-login");
@@ -687,6 +691,75 @@
         </div>`;
     }
 
+    function formatBriefItemHtml(rawItem) {
+      const text = String(rawItem || "").trim();
+      if (!text) return "";
+
+      // Başlık : Açıklama ayrımı (kısa başlıkları otomatik kalınlaştır)
+      const splitLead = (str) => {
+        const idx = str.indexOf(":");
+        if (idx > 0 && idx <= 75) {
+          const head = str.slice(0, idx + 1).trim();
+          const body = str.slice(idx + 1).trim();
+          if (body) {
+            return `<div class="font-black text-slate-900 mb-1">${escapeHtml(head)}</div><div class="text-slate-800 font-semibold leading-7">${escapeHtml(body)}</div>`;
+          }
+        }
+        return `<div class="text-slate-800 font-semibold leading-7">${escapeHtml(str)}</div>`;
+      };
+
+      // Kıssa / Hikâye kartı
+      if (/^(📖|📜|Kıssa\b)/u.test(text)) {
+        return `
+          <div class="p-4 rounded-2xl bg-amber-50/90 border-2 border-amber-200/90 border-l-4 border-l-amber-500 text-[15px] sm:text-base shadow-2xs">
+            ${splitLead(text)}
+          </div>`;
+      }
+
+      // Analitik düşünme / Neden ve Nasıl / İpucu kartı
+      if (/^(🧠|💡)/u.test(text)) {
+        return `
+          <div class="p-4 rounded-2xl bg-sky-50/90 border-2 border-sky-200/90 border-l-4 border-l-sky-500 text-[15px] sm:text-base shadow-2xs">
+            ${splitLead(text)}
+          </div>`;
+      }
+
+      // Düşündüren soru / Bilmece / Ders sonu sorusu kartı
+      if (/^(❓|🎯|Düşünelim\b)/u.test(text)) {
+        return `
+          <div class="p-4 rounded-2xl bg-indigo-50/90 border-2 border-indigo-200/90 border-l-4 border-l-indigo-500 text-[15px] sm:text-base shadow-2xs">
+            ${splitLead(text)}
+          </div>`;
+      }
+
+      // Dikkat / Karıştırma uyarı kartı
+      if (/^(⚠️|Dikkat\b|Karıştırma\b)/u.test(text)) {
+        return `
+          <div class="p-4 rounded-2xl bg-rose-50/90 border-2 border-rose-200/90 border-l-4 border-l-rose-500 text-[15px] sm:text-base shadow-2xs">
+            ${splitLead(text)}
+          </div>`;
+      }
+
+      // Standart konu maddesi (büyük, ferah, rahat okunur)
+      const colonIdx = text.indexOf(":");
+      if (colonIdx > 0 && colonIdx <= 65) {
+        const head = text.slice(0, colonIdx + 1).trim();
+        const body = text.slice(colonIdx + 1).trim();
+        if (body) {
+          return `
+            <div class="p-3.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200/90 text-[15px] sm:text-base leading-7 text-slate-800">
+              <span class="font-black text-teal-950">${escapeHtml(head)}</span>
+              <span class="font-semibold text-slate-800"> ${escapeHtml(body)}</span>
+            </div>`;
+        }
+      }
+
+      return `
+        <div class="p-3.5 sm:p-4 rounded-2xl bg-slate-50 border border-slate-200/90 text-[15px] sm:text-base leading-7 font-semibold text-slate-800">
+          ${escapeHtml(text)}
+        </div>`;
+    }
+
     function buildWeeklyBriefCardHtml(b, isArchived = false) {
       const spot = b.spotlightByClass?.[state.student.classId];
       const resources = Array.isArray(b._visibleResources) ? b._visibleResources : getBriefResourcesForStudent(b);
@@ -698,41 +771,41 @@
           ${resources.length ? `
           <div class="space-y-2.5 pt-1">
             <div class="flex items-center justify-between">
-              <h4 class="text-xs sm:text-sm font-black text-teal-900 uppercase tracking-wide">🎒 Haftalık Etkinlikler, Videolar ve Ödevler</h4>
-              <span class="text-[11px] font-bold text-teal-700">${resources.length} içerik</span>
+              <h4 class="text-sm font-black text-teal-900 uppercase tracking-wide">🎒 Haftalık Etkinlikler, Videolar ve Ödevler</h4>
+              <span class="text-xs font-bold text-teal-700">${resources.length} içerik</span>
             </div>
-            <div class="space-y-2">
+            <div class="space-y-2.5">
               ${resources.map((r) => renderWeeklyResourceCard(r)).join("")}
             </div>
           </div>` : ""}
 
           ${b.quotes ? `
-          <div class="grid grid-cols-1 md:grid-cols-3 gap-2.5 text-xs">
-            ${b.quotes.ayet ? `<div class="p-3 rounded-2xl bg-emerald-50/70 border border-emerald-200"><div class="font-black text-emerald-800 mb-1">📗 Haftanın Ayeti</div><div class="font-semibold text-slate-800 italic">"${escapeHtml(b.quotes.ayet.text)}"</div><div class="text-[11px] font-bold text-emerald-700 mt-1">— ${escapeHtml(b.quotes.ayet.source)}</div></div>` : ""}
-            ${b.quotes.hadis ? `<div class="p-3 rounded-2xl bg-sky-50/70 border border-sky-200"><div class="font-black text-sky-800 mb-1">📘 Haftanın Hadisi</div><div class="font-semibold text-slate-800 italic">"${escapeHtml(b.quotes.hadis.text)}"</div><div class="text-[11px] font-bold text-sky-700 mt-1">— ${escapeHtml(b.quotes.hadis.source)}</div></div>` : ""}
-            ${b.quotes.alim ? `<div class="p-3 rounded-2xl bg-indigo-50/70 border border-indigo-200"><div class="font-black text-indigo-800 mb-1">📙 Âlim Sözü</div><div class="font-semibold text-slate-800 italic">"${escapeHtml(b.quotes.alim.text)}"</div><div class="text-[11px] font-bold text-indigo-700 mt-1">— ${escapeHtml(b.quotes.alim.source)}</div></div>` : ""}
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
+            ${b.quotes.ayet ? `<div class="p-4 rounded-2xl bg-emerald-50/80 border-2 border-emerald-200 space-y-1.5"><div class="text-sm font-black text-emerald-900">📗 Haftanın Ayeti</div><div class="text-sm sm:text-[15px] leading-relaxed font-semibold text-slate-900 italic">"${escapeHtml(b.quotes.ayet.text)}"</div><div class="text-xs font-extrabold text-emerald-800 pt-1">— ${escapeHtml(b.quotes.ayet.source)}</div></div>` : ""}
+            ${b.quotes.hadis ? `<div class="p-4 rounded-2xl bg-sky-50/80 border-2 border-sky-200 space-y-1.5"><div class="text-sm font-black text-sky-900">📘 Haftanın Hadisi</div><div class="text-sm sm:text-[15px] leading-relaxed font-semibold text-slate-900 italic">"${escapeHtml(b.quotes.hadis.text)}"</div><div class="text-xs font-extrabold text-sky-800 pt-1">— ${escapeHtml(b.quotes.hadis.source)}</div></div>` : ""}
+            ${b.quotes.alim ? `<div class="p-4 rounded-2xl bg-indigo-50/80 border-2 border-indigo-200 space-y-1.5"><div class="text-sm font-black text-indigo-900">📙 Âlim Sözü</div><div class="text-sm sm:text-[15px] leading-relaxed font-semibold text-slate-900 italic">"${escapeHtml(b.quotes.alim.text)}"</div><div class="text-xs font-extrabold text-indigo-800 pt-1">— ${escapeHtml(b.quotes.alim.source)}</div></div>` : ""}
           </div>` : ""}
 
           ${Array.isArray(b.rekatTable) && b.rekatTable.length ? `
           <div class="overflow-x-auto">
-            <table class="w-full text-xs border-collapse rounded-xl overflow-hidden border border-slate-200">
-              <thead><tr class="bg-teal-700 text-white"><th class="p-2 text-left">Vakit</th><th class="p-2">İlk Sünnet</th><th class="p-2">Farz</th><th class="p-2">Son Sünnet</th><th class="p-2">Vacip</th><th class="p-2">Toplam</th></tr></thead>
+            <table class="w-full text-sm border-collapse rounded-2xl overflow-hidden border border-slate-200">
+              <thead><tr class="bg-teal-700 text-white"><th class="p-2.5 text-left">Vakit</th><th class="p-2.5">İlk Sünnet</th><th class="p-2.5">Farz</th><th class="p-2.5">Son Sünnet</th><th class="p-2.5">Vacip</th><th class="p-2.5">Toplam</th></tr></thead>
               <tbody class="divide-y divide-slate-200 text-center font-bold">
-                ${b.rekatTable.map((r) => `<tr class="bg-slate-50/50"><td class="p-2 text-left font-black text-teal-900">${escapeHtml(r.vakit)}</td><td class="p-2">${escapeHtml(r.ilkSunnet)}</td><td class="p-2">${escapeHtml(r.farz)}</td><td class="p-2">${escapeHtml(r.sonSunnet)}</td><td class="p-2">${escapeHtml(r.vacip)}</td><td class="p-2 font-black text-teal-800">${escapeHtml(r.toplam)}</td></tr>`).join("")}
+                ${b.rekatTable.map((r) => `<tr class="bg-white even:bg-slate-50"><td class="p-2.5 text-left font-black text-teal-900">${escapeHtml(r.vakit)}</td><td class="p-2.5">${escapeHtml(r.ilkSunnet)}</td><td class="p-2.5">${escapeHtml(r.farz)}</td><td class="p-2.5">${escapeHtml(r.sonSunnet)}</td><td class="p-2.5">${escapeHtml(r.vacip)}</td><td class="p-2.5 font-black text-teal-800">${escapeHtml(r.toplam)}</td></tr>`).join("")}
               </tbody>
             </table>
           </div>` : ""}
 
-          <div class="space-y-2">
+          <div class="space-y-3">
             ${(b.branches || []).map((br, idx) => `
-              <details class="group rounded-2xl border border-slate-200 bg-slate-50/60 overflow-hidden" ${!isArchived && idx === 0 ? "open" : ""}>
-                <summary class="cursor-pointer px-4 py-3 font-black text-sm text-slate-900 flex items-center justify-between list-none">
-                  <span>${escapeHtml(br.title)}</span>
-                  <span class="text-teal-700 group-open:rotate-180 transition-transform">▼</span>
+              <details class="group rounded-2xl border-2 border-slate-200 bg-white overflow-hidden shadow-2xs" ${!isArchived && idx === 0 ? "open" : ""}>
+                <summary class="cursor-pointer px-4 sm:px-5 py-3.5 sm:py-4 font-black text-[15px] sm:text-base text-slate-900 bg-teal-50/60 hover:bg-teal-50 flex items-center justify-between gap-3 list-none transition">
+                  <span class="leading-snug">${escapeHtml(br.title)}</span>
+                  <span class="w-7 h-7 rounded-lg bg-white border border-teal-200 text-teal-700 flex items-center justify-center text-xs shrink-0 group-open:rotate-180 transition-transform">▼</span>
                 </summary>
-                <ul class="px-5 pb-3.5 pt-1 space-y-1.5 text-xs sm:text-sm font-semibold text-slate-700 list-disc list-inside border-t border-slate-200/70 bg-white">
-                  ${(br.items || []).map((it) => `<li>${escapeHtml(it)}</li>`).join("")}
-                </ul>
+                <div class="p-3.5 sm:p-5 space-y-3 border-t border-slate-200/80 bg-white">
+                  ${(br.items || []).map((it) => formatBriefItemHtml(it)).join("")}
+                </div>
               </details>`).join("")}
           </div>`;
 
@@ -741,9 +814,9 @@
           <details class="group bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
             <summary class="cursor-pointer p-4 sm:p-5 flex flex-wrap items-center justify-between gap-2 list-none hover:bg-slate-50/70 transition">
               <div class="min-w-0">
-                <span class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-[11px] font-black">${escapeHtml(badgeLabel)}</span>
+                <span class="px-2.5 py-0.5 rounded-full bg-slate-100 text-slate-700 text-xs font-black">${escapeHtml(badgeLabel)}</span>
                 <h4 class="text-base sm:text-lg font-black text-slate-900 mt-1">${escapeHtml(b.title)}</h4>
-                <div class="text-[11px] font-bold text-slate-500 mt-0.5">
+                <div class="text-xs font-bold text-slate-500 mt-0.5">
                   ${resources.length ? `🎒 ${resources.length} etkinlik/materyal • ` : ""}${(b.branches || []).length} başlık
                 </div>
               </div>
@@ -751,8 +824,8 @@
             </summary>
             <div class="p-4 sm:p-5 pt-2 border-t border-slate-100 space-y-4">
               ${spot && spot.enabled && spot.name ? `
-                <div class="px-3.5 py-2.5 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-xs flex items-center gap-2.5">
-                  <span class="text-lg">🏆</span>
+                <div class="px-4 py-3 rounded-2xl bg-amber-50 border border-amber-200 text-amber-950 text-sm flex items-center gap-2.5">
+                  <span class="text-xl">🏆</span>
                   <div><strong>${escapeHtml(state.student.classId)} Haftanın Öğrencisi:</strong> ${escapeHtml(spot.name)}${spot.reason ? ` — ${escapeHtml(spot.reason)}` : ""}</div>
                 </div>` : ""}
               ${innerContent}
@@ -761,19 +834,19 @@
       }
 
       return `
-        <div class="bg-white rounded-3xl p-5 sm:p-6 border-2 border-teal-200 shadow-sm space-y-4">
+        <div class="bg-white rounded-3xl p-4 sm:p-6 border-2 border-teal-200 shadow-sm space-y-5">
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
-              <span class="px-2.5 py-1 rounded-full bg-teal-50 text-teal-800 text-xs font-black">${escapeHtml(badgeLabel)}</span>
-              <h3 class="text-lg sm:text-xl font-black text-slate-900 mt-1">${escapeHtml(b.title)}</h3>
+              <span class="px-3 py-1 rounded-full bg-teal-50 text-teal-800 text-xs font-black">${escapeHtml(badgeLabel)}</span>
+              <h3 class="text-xl sm:text-2xl font-black text-slate-900 mt-1.5 leading-snug">${escapeHtml(b.title)}</h3>
             </div>
             ${spot && spot.enabled && spot.name ? `
               <div class="px-4 py-3 rounded-2xl bg-gradient-to-br from-amber-400 via-yellow-300 to-amber-500 border-2 border-amber-300 text-amber-950 shadow-md flex items-center gap-3">
                 <div class="w-11 h-11 rounded-2xl bg-white/80 flex items-center justify-center text-2xl shadow-xs shrink-0">🏆</div>
                 <div>
-                  <div class="text-[10px] font-black uppercase tracking-wider text-amber-900">✨ ${escapeHtml(state.student.classId)} HAFTANIN ÖĞRENCİSİ</div>
+                  <div class="text-[11px] font-black uppercase tracking-wider text-amber-900">✨ ${escapeHtml(state.student.classId)} HAFTANIN ÖĞRENCİSİ</div>
                   <div class="font-black text-base leading-tight text-slate-900">${escapeHtml(spot.name)}</div>
-                  ${spot.reason ? `<div class="text-[11px] font-bold text-amber-950/90 mt-0.5">${escapeHtml(spot.reason)}</div>` : ""}
+                  ${spot.reason ? `<div class="text-xs font-bold text-amber-950/90 mt-0.5">${escapeHtml(spot.reason)}</div>` : ""}
                 </div>
               </div>` : ""}
           </div>
@@ -1203,7 +1276,7 @@
         $("exam-title").textContent = testMeta.title; $("exam-unit").textContent = testMeta.unit || "";
         if (state.timerInterval) clearInterval(state.timerInterval);
         state.timerInterval = setInterval(() => { state.elapsedSeconds++; $("exam-timer").textContent = formatDuration(state.elapsedSeconds); if (state.elapsedSeconds % 5 === 0) saveExamDraft(); }, 1000);
-        renderExamNav(); renderCurrentQuestion(); showView("view-exam");
+        renderExamNav(); renderCurrentQuestion(); showView("view-exam"); ensureExamBackGuard();
       } catch (err) { alert(err.message); } finally { setLoading(false); }
     }
 
@@ -1365,18 +1438,54 @@
 
     document.querySelectorAll(".rev-filter").forEach((btn) => btn.addEventListener("click", () => {
       state.reviewFilter = btn.dataset.filter;
+      document.querySelectorAll(".rev-filter").forEach((b) => {
+        const active = b.dataset.filter === state.reviewFilter;
+        b.className = active
+          ? "rev-filter px-3.5 py-2 rounded-xl bg-teal-700 text-white text-xs sm:text-sm font-extrabold transition"
+          : "rev-filter px-3.5 py-2 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs sm:text-sm font-extrabold transition";
+      });
       if (state.currentResult) renderQuestionReview(state.currentResult);
     }));
 
     function renderQuestionReview(ev) {
       const items = ev.details.filter((d) => state.reviewFilter === "all" || d.status === state.reviewFilter);
-      $("res-questions-list").innerHTML = items.map((d) => `
-        <div class="rounded-2xl border-2 p-4 space-y-2 ${d.status === "correct" ? "border-emerald-200 bg-emerald-50/25" : d.status === "wrong" ? "border-rose-200 bg-rose-50/35" : "border-amber-200 bg-amber-50/35"}">
-          <div class="font-black text-xs">Soru ${d.number} (${d.status === "correct" ? "✓ Doğru" : d.status === "wrong" ? "✕ Yanlış" : "○ Boş"})</div>
-          <div class="text-sm font-extrabold text-slate-900">${d.stem}</div>
-          <div class="text-xs">Senin Cevabın: <strong>${d.selectedOption || "Boş"}</strong> • Doğru: <strong class="text-emerald-700">${d.correctOption}</strong></div>
-          <div class="text-xs text-slate-700"><strong>Açıklama:</strong> ${escapeHtml(d.explanation)}</div>
-        </div>`).join("");
+      if (!items.length) {
+        $("res-questions-list").innerHTML = `<div class="p-6 rounded-2xl bg-slate-50 border border-slate-200 text-center text-sm font-bold text-slate-500">Bu filtrede soru bulunmuyor.</div>`;
+        return;
+      }
+      $("res-questions-list").innerHTML = items.map((d) => {
+        const selText = d.selectedOption && d.options?.[d.selectedOption] ? `${d.selectedOption}) ${d.options[d.selectedOption]}` : "Boş Bırakıldı";
+        const corText = d.correctOption && d.options?.[d.correctOption] ? `${d.correctOption}) ${d.options[d.correctOption]}` : (d.correctOption || "-");
+        const statusBadge = d.status === "correct"
+          ? `<span class="px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 font-black text-xs">✓ Doğru</span>`
+          : d.status === "wrong"
+            ? `<span class="px-2.5 py-1 rounded-full bg-rose-100 text-rose-800 font-black text-xs">✕ Yanlış</span>`
+            : `<span class="px-2.5 py-1 rounded-full bg-amber-100 text-amber-900 font-black text-xs">○ Boş</span>`;
+        return `
+        <div class="rounded-2xl border-2 p-4 sm:p-5 space-y-3 ${d.status === "correct" ? "border-emerald-200 bg-emerald-50/30" : d.status === "wrong" ? "border-rose-200 bg-rose-50/40" : "border-amber-200 bg-amber-50/40"}">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <span class="font-black text-sm text-slate-900">Soru ${d.number}</span>
+            ${statusBadge}
+          </div>
+          ${d.contextHtml ? `<div class="p-3.5 rounded-xl bg-white/80 border border-slate-200 text-sm leading-relaxed text-slate-700">${d.contextHtml}</div>` : ""}
+          <div class="text-[15px] sm:text-base font-extrabold text-slate-900 leading-snug">${d.stem}</div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-sm">
+            <div class="p-3 rounded-xl bg-white border ${d.status === "wrong" ? "border-rose-300 text-rose-900" : "border-slate-200 text-slate-800"}">
+              <div class="text-[11px] font-black uppercase text-slate-500 mb-0.5">Senin Cevabın</div>
+              <div class="font-bold">${escapeHtml(selText)}</div>
+            </div>
+            <div class="p-3 rounded-xl bg-emerald-50/80 border border-emerald-200 text-emerald-950">
+              <div class="text-[11px] font-black uppercase text-emerald-700 mb-0.5">Doğru Cevap</div>
+              <div class="font-bold">${escapeHtml(corText)}</div>
+            </div>
+          </div>
+          ${d.explanation ? `
+          <div class="p-3.5 sm:p-4 rounded-xl bg-white border-2 border-teal-100 text-sm sm:text-[15px] leading-7 text-slate-800">
+            <div class="font-black text-teal-800 mb-1">💡 Açıklama</div>
+            <div class="font-semibold">${escapeHtml(d.explanation)}</div>
+          </div>` : ""}
+        </div>`;
+      }).join("");
     }
 
     function renderCertificate(ev) {
@@ -1387,16 +1496,50 @@
       $("cert-correct").textContent = ev.correct; $("cert-wrong").textContent = ev.wrong; $("cert-blank").textContent = ev.blank;
     }
 
+    let examBackGuardPushed = false;
+    function ensureExamBackGuard() {
+      if (examBackGuardPushed) return;
+      try {
+        history.pushState({ examGuard: true }, "");
+        examBackGuardPushed = true;
+      } catch {}
+    }
+    function isExamActiveView() {
+      return Boolean(state.activeTest && !$("view-exam").classList.contains("hidden"));
+    }
     function flushActiveDraft() {
-      if (state.activeTest && !$("view-exam").classList.contains("hidden")) {
+      if (isExamActiveView()) {
         saveExamDraft();
       }
     }
+    window.addEventListener("popstate", () => {
+      if (!isExamActiveView()) {
+        examBackGuardPushed = false;
+        return;
+      }
+      saveExamDraft();
+      const leave = confirm("Sınav devam ediyor! Çıkmak istediğine emin misin?\n(Cevapların kaydedildi; İptal'e basarsan soruna devam edersin.)");
+      if (!leave) {
+        examBackGuardPushed = false;
+        ensureExamBackGuard();
+      } else {
+        examBackGuardPushed = false;
+        if (state.timerInterval) clearInterval(state.timerInterval);
+        renderDashboard();
+        showView("view-dashboard");
+      }
+    });
     document.addEventListener("visibilitychange", () => {
       if (document.visibilityState === "hidden") flushActiveDraft();
     });
     window.addEventListener("pagehide", flushActiveDraft);
-    window.addEventListener("beforeunload", flushActiveDraft);
+    window.addEventListener("beforeunload", (e) => {
+      flushActiveDraft();
+      if (isExamActiveView() && !state.isSubmitting) {
+        e.preventDefault();
+        e.returnValue = "";
+      }
+    });
 
     $("btn-open-certificate").addEventListener("click", () => { if (!state.currentResult) return; renderCertificate(state.currentResult); showView("view-certificate"); });
     $("btn-cert-back").addEventListener("click", () => showView("view-result"));
