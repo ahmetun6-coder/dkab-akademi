@@ -52,20 +52,31 @@
 
     <!-- VIEW 1: JOIN ROOM OR SOLO PRACTICE -->
     <section id="v-home" class="space-y-6 animate-pop">
-            <!-- QUICK LOGIN BOX (IF NOT LOGGED IN) -->
-      <div id="quick-login-box" class="hidden bg-white/10 backdrop-blur border-2 border-amber-400/70 rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl">
-        <div class="text-center space-y-1">
-          <div class="text-3xl">🔐</div>
-          <h2 class="text-xl font-black text-amber-300">Önce Öğrenci Girişi Yap</h2>
-          <p class="text-xs sm:text-sm text-slate-200 font-semibold">Canlı yarışmaya katılmak için kendi adın ve öğrenci erişim kodunla buradan hemen giriş yapabilirsin.</p>
+      <!-- QUICK LOGIN BOX (IF NOT LOGGED IN) -->
+      <div id="quick-login-box" class="hidden bg-gradient-to-br from-emerald-950/90 via-teal-950/90 to-slate-900/95 backdrop-blur border-2 border-amber-400/70 rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl">
+        <div class="text-center space-y-1.5">
+          <div class="inline-flex items-center gap-1.5 px-3 py-0.5 rounded-full bg-amber-400/15 border border-amber-300/40 text-amber-200 text-[11px] font-extrabold">☾ DKAB Akademi • Öğrenci Girişi</div>
+          <h2 class="text-xl font-black text-white">Önce Giriş Yap</h2>
+          <p class="text-xs sm:text-sm text-teal-100 font-semibold">Canlı yarışmaya katılmak için ad soyadını ve 6 haneli şifreni yaz.</p>
         </div>
         <form id="lq-quick-login-form" class="max-w-sm mx-auto space-y-3">
-          <input id="lq-inp-fullname" type="text" required autocomplete="name" placeholder="Ad Soyad (Örn: Ahmet Yılmaz)"
-            class="w-full px-4 py-3 rounded-xl bg-slate-900/80 border-2 border-white/20 focus:border-amber-400 focus:outline-none text-sm font-bold text-white" />
-          <input id="lq-inp-code" type="text" inputmode="numeric" required autocomplete="off" placeholder="6 Haneli Öğrenci Kodun (Örn: 482913)"
-            class="w-full px-4 py-3 rounded-xl bg-slate-900/80 border-2 border-white/20 focus:border-amber-400 focus:outline-none text-base font-black tracking-widest text-center text-white" />
-          <div id="lq-login-err" class="hidden text-xs font-bold text-rose-300 text-center bg-rose-950/60 p-2.5 rounded-xl border border-rose-500/40"></div>
-          <button id="lq-btn-login" type="submit" class="w-full py-3 rounded-2xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-black text-sm shadow-lg transition">Giriş Yap ve Devam Et →</button>
+          <div class="space-y-1">
+            <label for="lq-inp-fullname" class="block text-xs font-black text-teal-200">👤 Ad Soyad</label>
+            <input id="lq-inp-fullname" type="text" required autocomplete="name" placeholder="Örn: Ahmet Yılmaz"
+              class="w-full px-4 py-3 rounded-xl bg-slate-900/85 border-2 border-white/20 focus:border-amber-400 focus:outline-none text-sm font-bold text-white" />
+            <p class="text-[11px] text-slate-300 font-semibold">İkinci ismin varsa ekle; büyük-küçük harf fark etmez, Türkçe harflere dikkat et.</p>
+          </div>
+          <div class="space-y-1">
+            <label for="lq-inp-code" class="flex items-center justify-between text-xs font-black text-teal-200">
+              <span>🔑 Şifre</span>
+              <span class="px-2 py-0.5 rounded-full bg-amber-400/20 text-amber-200 text-[10px]">6 Haneli Rakam</span>
+            </label>
+            <input id="lq-inp-code" type="text" inputmode="numeric" maxlength="12" required autocomplete="off" placeholder="Örn: 539204"
+              class="w-full px-4 py-3 rounded-xl bg-slate-900/85 border-2 border-white/20 focus:border-amber-400 focus:outline-none text-lg font-black tracking-[0.22em] text-center text-white" />
+            <p class="text-[11px] text-amber-100/90 font-semibold">Sadece rakamdan oluşan 6 haneli şifren (4. sınıflar 4, 5. sınıflar 5 ile başlar). 5 haneli oda koduyla karıştırma!</p>
+          </div>
+          <div id="lq-login-err" class="hidden text-xs font-bold text-rose-200 text-center bg-rose-950/70 p-2.5 rounded-xl border border-rose-500/40"></div>
+          <button id="lq-btn-login" type="submit" class="w-full py-3 rounded-2xl bg-gradient-to-r from-emerald-500 to-teal-400 hover:from-emerald-400 hover:to-teal-300 text-slate-950 font-black text-sm shadow-lg transition">Giriş Yap ve Devam Et →</button>
         </form>
         <div class="text-center">
           <a href="index.html" class="text-xs font-bold text-amber-200 hover:underline">veya Ana Panelden Giriş Yap →</a>
@@ -640,8 +651,18 @@
       errEl.classList.add("hidden");
       const fullName = $("lq-inp-fullname").value.trim();
       const normCode = normalizeCodeLq($("lq-inp-code").value.trim());
-      if (!fullName || normCode.length < 5) {
-        errEl.textContent = "Lütfen ad soyad ve öğrenci erişim kodunu eksiksiz gir.";
+      if (!fullName) {
+        errEl.textContent = "Lütfen ad soyadını eksiksiz yaz.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      if (/^\d{5}$/.test(normCode)) {
+        errEl.textContent = "5 haneli bir sayı yazdın! Bu canlı yarışma oda kodu olabilir. Giriş şifren 6 hanelidir.";
+        errEl.classList.remove("hidden");
+        return;
+      }
+      if (normCode.length < 5) {
+        errEl.textContent = "Lütfen öğretmeninin verdiği 6 haneli şifreni eksiksiz yaz.";
         errEl.classList.remove("hidden");
         return;
       }
@@ -652,12 +673,12 @@
         const stuSnap = await getDoc(doc(db, "students", cred.user.uid));
         if (!stuSnap.exists() || stuSnap.data().active === false) {
           await signOut(auth);
-          throw new Error("Bu erişim kodu artık geçerli değil.");
+          throw new Error("Bu şifre artık geçerli değil. Öğretmeninden yeni şifreni iste.");
         }
         const stu = stuSnap.data();
         if (normalizeTrLq(stu.fullName) !== normalizeTrLq(fullName)) {
           await signOut(auth);
-          throw new Error("Ad soyad bilgisi erişim koduyla uyuşmuyor.");
+          throw new Error("Ad soyad bilgisi bu şifreyle uyuşmuyor. Türkçe harfleri ve ikinci ismini kontrol et.");
         }
         student = { uid: cred.user.uid, ...stu };
         $("hdr-stu").textContent = `${student.fullName} • ${student.classId}`;
@@ -668,7 +689,7 @@
         tryAutoReconnectLiveRoom();
       } catch (err) {
         const msg = err?.code && String(err.code).includes("auth/")
-          ? "Erişim kodu hatalı. Lütfen kendi öğrenci şifreni kontrol et."
+          ? "Şifre hatalı. 6 haneli sayısal şifreni kontrol edip tekrar dene."
           : (err.message || "Giriş yapılamadı.");
         errEl.textContent = msg;
         errEl.classList.remove("hidden");
@@ -884,7 +905,7 @@
         if (!isAuto) {
           $("quick-login-box")?.classList.remove("hidden");
           $("quick-login-box")?.scrollIntoView({ behavior: "smooth", block: "center" });
-          $("join-err").textContent = "Önce yukarıdaki kutudan kendi adın ve öğrenci kodunla giriş yapmalısın.";
+          $("join-err").textContent = "Önce yukarıdaki kutudan ad soyadın ve 6 haneli şifrenle giriş yapmalısın.";
           $("join-err").classList.remove("hidden");
         }
         return;
