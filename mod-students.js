@@ -1,6 +1,7 @@
 import {
   adminState, CLASSES, PLATFORM_TITLE, db, doc, getDoc, setDoc, updateDoc, deleteDoc, serverTimestamp,
-  provisionStudentAuthAccount, loadAllAdminData, openStudentDetailModal,
+  provisionUniqueStudentAuth, migrateStudentToNewCode, isSixDigitNumericCode,
+  loadAllAdminData, openStudentDetailModal,
   escapeHtml, normalizeCode, classToSlug, setLoading, showToast, downloadCsv, triggerPrintHtml, getGradeFromClass
 } from "./admin-core.js";
 
@@ -46,22 +47,6 @@ function parseStudentLines(rawText) {
   return out;
 }
 
-function generateUniqueAccessCode(classId, usedSet) {
-  const prefix = classToSlug(classId) || "5A";
-  for (let i = 0; i < 200; i++) {
-    const num = Math.floor(1000 + Math.random() * 9000); // 4 digits: 5A-4827
-    const display = `${prefix}-${num}`;
-    const norm = normalizeCode(display);
-    if (!usedSet.has(norm)) {
-      usedSet.add(norm);
-      return display;
-    }
-  }
-  const fallback = `${prefix}-${Date.now().toString().slice(-4)}`;
-  usedSet.add(normalizeCode(fallback));
-  return fallback;
-}
-
 export function renderStudentsModule(root) {
   const existingCodes = new Set(adminState.students.map((s) => normalizeCode(s.accessCode)));
 
@@ -77,13 +62,23 @@ export function renderStudentsModule(root) {
     return true;
   });
 
+  const legacyTargets = adminState.students.filter((s) =>
+    s.active !== false &&
+    (stuClassFilter === "ALL" || s.classId === stuClassFilter) &&
+    !isSixDigitNumericCode(s.accessCode)
+  );
+
   root.innerHTML = `
     <div class="flex flex-wrap items-center justify-between gap-3">
       <div>
         <h2 class="text-2xl font-black text-slate-900">Öğrenciler ve Erişim Kodları</h2>
-        <p class="text-xs sm:text-sm text-slate-500 font-semibold">Excel/e-Okul listesini yapıştırarak tüm sınıfı tek seferde oluşturun ve A4 giriş kartlarını yazdırın.</p>
+        <p class="text-xs sm:text-sm text-slate-500 font-semibold">Tüm öğrenci giriş kodları <strong>6 haneli sadece rakam</strong> (4. sınıflar 4xxxxx, 5. sınıflar 5xxxxx) olarak üretilir.</p>
       </div>
       <div class="flex flex-wrap gap-2">
+        ${legacyTargets.length > 0 ? `
+          <button id="btn-migrate-legacy-6digit" type="button" class="px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs sm:text-sm shadow">
+            🔢 Eski Kodları 6 Haneli Yap (${legacyTargets.length})
+          </button>` : ""}
         <button id="btn-regenerate-codes" type="button" class="px-4 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold text-xs sm:text-sm shadow">🔄 Seçili Sınıfın Kodlarını Yenile</button>
         <button id="btn-print-code-table" type="button" class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-extrabold text-xs sm:text-sm shadow">🖨️ A4 Kod Tablosu (PDF)</button>
         <button id="btn-print-login-cards" type="button" class="px-4 py-2.5 rounded-xl bg-amber-500 hover:bg-amber-600 text-white font-extrabold text-xs sm:text-sm shadow">🪪 A4 Kes–Dağıt Giriş Kartları</button>
@@ -137,7 +132,7 @@ export function renderStudentsModule(root) {
             <label class="block text-xs font-extrabold text-slate-600 mb-1">Okul No (İsteğe bağlı)</label>
             <input id="single-stu-no" type="text" placeholder="Örn: 215" class="w-full px-3 py-2.5 rounded-xl border-2 border-slate-200 font-bold" />
           </div>
-          <button type="submit" class="w-full py-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-extrabold shadow">Öğrenciyi Kaydet & Kod Üret</button>
+          <button type="submit" class="w-full py-3 rounded-xl bg-teal-700 hover:bg-teal-800 text-white font-extrabold shadow">Öğrenciyi Kaydet & 6 Haneli Kod Üret</button>
         </form>
       </section>
     </div>
@@ -180,7 +175,7 @@ export function renderStudentsModule(root) {
                     <button type="button" data-open-stu="${escapeHtml(s.uid)}" class="font-extrabold text-slate-900 hover:text-teal-700 hover:underline text-left">${escapeHtml(s.fullName)}</button>
                   </td>
                   <td class="py-2.5 px-2">
-                    <span class="px-2.5 py-1 rounded-lg bg-teal-50 border border-teal-200 font-black tracking-wider text-teal-900">${escapeHtml(s.accessCode)}</span>
+                    <span class="px-2.5 py-1 rounded-lg ${isSixDigitNumericCode(s.accessCode) ? "bg-teal-50 border-teal-200 text-teal-900" : "bg-amber-50 border-amber-300 text-amber-900"} border font-black tracking-wider">${escapeHtml(s.accessCode)}</span>
                     <button type="button" data-copy-code="${escapeHtml(s.accessCode)}" class="ml-1 text-[11px] font-bold text-slate-500 hover:text-teal-700" title="Kopyala">📋</button>
                   </td>
                   <td class="py-2.5 px-2">
@@ -244,10 +239,8 @@ export function renderStudentsModule(root) {
       for (let i = 0; i < parsedBulkList.length; i++) {
         const item = parsedBulkList[i];
         setLoading(true, `${i + 1} / ${parsedBulkList.length}: ${item.fullName} kaydediliyor...`);
-        const accessCode = generateUniqueAccessCode(classId, existingCodes);
-        const normCode = normalizeCode(accessCode);
         try {
-          const { uid } = await provisionStudentAuthAccount(normCode);
+          const { uid, accessCode } = await provisionUniqueStudentAuth(classId, existingCodes);
           await setDoc(doc(db, "students", uid), {
             fullName: item.fullName,
             schoolNo: item.schoolNo || "",
@@ -266,7 +259,7 @@ export function renderStudentsModule(root) {
 
       parsedBulkList = [];
       await loadAllAdminData();
-      showToast(`${created} öğrenci oluşturuldu${failed ? `, ${failed} kayıt başarısız` : ""}.`, failed ? "warn" : "ok");
+      showToast(`${created} öğrenci 6 haneli kodla oluşturuldu${failed ? `, ${failed} kayıt başarısız` : ""}.`, failed ? "warn" : "ok");
     } catch (err) {
       showToast("Toplu kayıt hatası: " + err.message, "err");
     } finally {
@@ -282,16 +275,14 @@ export function renderStudentsModule(root) {
     const schoolNo = root.querySelector("#single-stu-no").value.trim();
     if (fullName.length < 2) return;
 
-    const accessCode = generateUniqueAccessCode(classId, existingCodes);
-    const normCode = normalizeCode(accessCode);
     setLoading(true, `${fullName} kaydediliyor...`);
     try {
       await setDoc(doc(db, "classes", classToSlug(classId)), { id: classToSlug(classId), name: classId, grade: parseInt(getGradeFromClass(classId), 10) || 5, updatedAt: serverTimestamp() }, { merge: true });
-      const { uid } = await provisionStudentAuthAccount(normCode);
+      const { uid, accessCode } = await provisionUniqueStudentAuth(classId, existingCodes);
       await setDoc(doc(db, "students", uid), { fullName, schoolNo, classId, accessCode, active: true, createdAt: serverTimestamp() });
       await setDoc(doc(db, "users", uid), { role: "student", classId, fullName, createdAt: serverTimestamp() });
       await loadAllAdminData();
-      showToast(`${fullName} eklendi. Erişim Kodu: ${accessCode}`);
+      showToast(`${fullName} eklendi. 6 Haneli Erişim Kodu: ${accessCode}`);
     } catch (err) {
       showToast("Öğrenci eklenemedi: " + err.message, "err");
     } finally {
@@ -371,7 +362,7 @@ export function renderStudentsModule(root) {
                 <th style="padding:8px 6px; text-align:center; width:46px; border:1px solid #0d9488; font-weight:800;">Sıra</th>
                 <th style="padding:8px 8px; text-align:center; width:74px; border:1px solid #0d9488; font-weight:800;">Okul No</th>
                 <th style="padding:8px 12px; text-align:left; border:1px solid #0d9488; font-weight:800;">Ad Soyad</th>
-                <th style="padding:8px 10px; text-align:center; width:130px; border:1px solid #0d9488; font-weight:800;">Erişim Kodu</th>
+                <th style="padding:8px 10px; text-align:center; width:130px; border:1px solid #0d9488; font-weight:800;">6 Haneli Erişim Kodu</th>
               </tr>
             </thead>
             <tbody>
@@ -380,13 +371,13 @@ export function renderStudentsModule(root) {
                   <td style="padding:6.5px 6px; text-align:center; border:1px solid #e2e8f0; color:#475569; font-weight:700;">${idx + 1}</td>
                   <td style="padding:6.5px 8px; text-align:center; border:1px solid #e2e8f0; color:#0f172a; font-weight:800;">${escapeHtml(s.schoolNo || "-")}</td>
                   <td style="padding:6.5px 12px; text-align:left; border:1px solid #e2e8f0; color:#0f172a; font-weight:700;">${escapeHtml(s.fullName)}</td>
-                  <td style="padding:6.5px 10px; text-align:center; border:1px solid #e2e8f0; color:#0f766e; font-weight:900; letter-spacing:0.6px;">${escapeHtml(s.accessCode)}</td>
+                  <td style="padding:6.5px 10px; text-align:center; border:1px solid #e2e8f0; color:#0f766e; font-weight:900; letter-spacing:1.2px; font-size:13px;">${escapeHtml(s.accessCode)}</td>
                 </tr>`).join("")}
             </tbody>
           </table>
 
           <div style="margin-top:12px; padding-left:8px; border-left:3px solid #0f766e; font-size:10.5px; color:#334155; font-weight:700;">
-            Not: Her öğrenci yalnızca kendi adının karşısındaki erişim kodu ile giriş yapmalıdır.
+            Not: Her öğrenci yalnızca kendi adının karşısındaki 6 haneli erişim kodu ile giriş yapmalıdır.
           </div>
         </div>
       `;
@@ -404,7 +395,7 @@ export function renderStudentsModule(root) {
       <div class="space-y-3">
         <div class="text-center border-b pb-2">
           <div class="font-black text-base">${escapeHtml(PLATFORM_TITLE)} – Öğrenci Giriş Kartları (${stuClassFilter === "ALL" ? "Tüm Sınıflar" : escapeHtml(stuClassFilter)})</div>
-          <div class="text-xs text-slate-500">Kartları kesik çizgilerden keserek öğrencilerinize dağıtabilirsiniz. Bu kod yıl boyu geçerlidir.</div>
+          <div class="text-xs text-slate-500">Kartları kesik çizgilerden keserek öğrencilerinize dağıtabilirsiniz. Bu 6 haneli kod yıl boyu geçerlidir.</div>
         </div>
         <div class="grid grid-cols-2 gap-3">
           ${list.map((s) => `
@@ -415,8 +406,8 @@ export function renderStudentsModule(root) {
               </div>
               <div class="text-sm font-black text-slate-900">${escapeHtml(s.fullName)} ${s.schoolNo ? `<span class="text-xs text-slate-500">(No: ${escapeHtml(s.schoolNo)})</span>` : ""}</div>
               <div class="p-2 rounded-lg bg-slate-100 text-center">
-                <div class="text-[10px] font-bold text-slate-500 uppercase">Kişisel Erişim Kodun</div>
-                <div class="text-xl font-black tracking-widest text-teal-900">${escapeHtml(s.accessCode)}</div>
+                <div class="text-[10px] font-bold text-slate-500 uppercase">6 Haneli Kişisel Erişim Kodun</div>
+                <div class="text-2xl font-black tracking-widest text-teal-900">${escapeHtml(s.accessCode)}</div>
               </div>
               <div class="text-[10px] text-slate-600 truncate"><strong>Giriş Adresi:</strong> ${escapeHtml(studentSiteUrl)}</div>
             </div>`).join("")}
@@ -425,7 +416,43 @@ export function renderStudentsModule(root) {
     triggerPrintHtml(html);
   });
 
-  // Veri Kayıpsız Sınıf Kodlarını Yenileme (Eski kodu iptal eder, sınav/yoklama verilerini yeni koda taşır)
+  // Tek Tıkla Eski (Harfli/Tireli) Kodları 6 Haneli Rakama Çevirme (Veri Kayıpsız)
+  root.querySelector("#btn-migrate-legacy-6digit")?.addEventListener("click", async () => {
+    if (!legacyTargets.length) return;
+    const scopeLabel = stuClassFilter === "ALL" ? "tüm sınıflardaki" : `${stuClassFilter} sınıfındaki`;
+    const onay = confirm(
+      `${scopeLabel} eski formatlı (harfli/tireli) ${legacyTargets.length} öğrencinin erişim kodu 6 HANELİ SADECE RAKAM olarak güncellenecek.\n\n` +
+      `• Zaten 6 haneli rakam olan kodlara dokunulmaz.\n` +
+      `• Geçmiş sınav sonuçları, Bilgi Kalesi kupaları/maçları, yoklama ve çalışma paketleri KORUNACAK.\n` +
+      `• İşlem yarıda kesilirse aynı butona tekrar basarak kalanları tamamlayabilirsiniz.\n\nBaşlatılsın mı?`
+    );
+    if (!onay) return;
+
+    let okCount = 0;
+    let errCount = 0;
+    setLoading(true, `0 / ${legacyTargets.length} öğrenci 6 haneli koda dönüştürülüyor...`);
+    try {
+      for (let i = 0; i < legacyTargets.length; i++) {
+        const stu = legacyTargets[i];
+        setLoading(true, `${i + 1} / ${legacyTargets.length}: ${stu.fullName} (${stu.classId}) dönüştürülüyor...`);
+        try {
+          await migrateStudentToNewCode(stu, existingCodes);
+          okCount++;
+        } catch (err) {
+          console.error("6 haneli dönüşüm hatası:", stu.fullName, err);
+          errCount++;
+        }
+      }
+      await loadAllAdminData();
+      showToast(`${okCount} öğrenci 6 haneli sayısal koda geçti${errCount ? `, ${errCount} hata` : ""}. Artık yeni PDF/Kart listesini yazdırabilirsiniz.`, errCount ? "warn" : "ok");
+    } catch (err) {
+      showToast("İşlem hatası: " + err.message, "err");
+    } finally {
+      setLoading(false);
+    }
+  });
+
+  // Veri Kayıpsız Sınıf Kodlarını Yenileme (Eski kodu iptal eder, sınav/düello/yoklama verilerini yeni 6 haneli koda taşır)
   root.querySelector("#btn-regenerate-codes").addEventListener("click", async () => {
     if (stuClassFilter === "ALL") {
       showToast("Kod yenilemek için önce aşağıdan tek bir sınıf (örn: 5/A) seçin.", "warn");
@@ -437,9 +464,9 @@ export function renderStudentsModule(root) {
       return;
     }
     const onay = confirm(
-      `${stuClassFilter} sınıfındaki ${targets.length} aktif öğrencinin erişim kodları YENİLENECEK.\n\n` +
+      `${stuClassFilter} sınıfındaki ${targets.length} aktif öğrencinin erişim kodları 6 HANELİ RAKAM olarak YENİLENECEK.\n\n` +
       `• Eski kodlar anında geçersiz olacak.\n` +
-      `• Geçmiş sınav sonuçları ve yoklama kayıtları KORUNACAK.\n\nDevam edilsin mi?`
+      `• Geçmiş sınav sonuçları, Bilgi Kalesi kupaları/maçları ve yoklama kayıtları KORUNACAK.\n\nDevam edilsin mi?`
     );
     if (!onay) return;
 
@@ -450,76 +477,9 @@ export function renderStudentsModule(root) {
     try {
       for (let i = 0; i < targets.length; i++) {
         const stu = targets[i];
-        const oldUid = stu.uid;
         setLoading(true, `${i + 1} / ${targets.length}: ${stu.fullName} yenileniyor...`);
-
         try {
-          const newCode = generateUniqueAccessCode(stu.classId, existingCodes);
-          const newNorm = normalizeCode(newCode);
-          const { uid: newUid } = await provisionStudentAuthAccount(newNorm);
-
-          // 1. Yeni öğrenci ve kullanıcı profilini oluştur
-          await setDoc(doc(db, "students", newUid), {
-            fullName: stu.fullName,
-            schoolNo: stu.schoolNo || "",
-            classId: stu.classId,
-            accessCode: newCode,
-            active: true,
-            createdAt: stu.createdAt || serverTimestamp(),
-            codeUpdatedAt: serverTimestamp()
-          });
-          await setDoc(doc(db, "users", newUid), {
-            role: "student",
-            classId: stu.classId,
-            fullName: stu.fullName,
-            createdAt: serverTimestamp()
-          });
-
-          // 2. Geçmiş sınav girişimlerini ve cevaplarını yeni UID'ye taşı
-          const stuAttempts = adminState.attempts.filter((a) => a.studentUid === oldUid);
-          const migratedTests = new Set();
-          for (const att of stuAttempts) {
-            await updateDoc(doc(db, "testAttempts", att.id), { studentUid: newUid });
-            try { await updateDoc(doc(db, "studentAnswers", att.id), { studentUid: newUid }); } catch {}
-            migratedTests.add(att.testId);
-          }
-
-          // 3. Tamamlanan test kilitlerini (completedTests) taşı
-          for (const tid of migratedTests) {
-            const oldLockRef = doc(db, "completedTests", `${tid}_${oldUid}`);
-            const oldLockSnap = await getDoc(oldLockRef);
-            if (oldLockSnap.exists()) {
-              await setDoc(doc(db, "completedTests", `${tid}_${newUid}`), {
-                ...oldLockSnap.data(),
-                studentUid: newUid
-              });
-              await deleteDoc(oldLockRef);
-            }
-          }
-
-          // 4. Sınıf içi yoklama/ödev/davranış kayıtlarını taşı
-          for (const sess of adminState.classroomSessions) {
-            if (sess.records && sess.records[oldUid]) {
-              const updatedRecords = { ...sess.records };
-              updatedRecords[newUid] = updatedRecords[oldUid];
-              delete updatedRecords[oldUid];
-              await updateDoc(doc(db, "classroomSessions", sess.id), { records: updatedRecords });
-            }
-          }
-
-          // 4b. Öğrenci sınıf içi özetini (studentSummaries) yeni UID'ye taşı
-          try {
-            const oldSumRef = doc(db, "studentSummaries", oldUid);
-            const oldSumSnap = await getDoc(oldSumRef);
-            if (oldSumSnap.exists()) {
-              await setDoc(doc(db, "studentSummaries", newUid), { ...oldSumSnap.data(), studentUid: newUid });
-              await deleteDoc(oldSumRef);
-            }
-          } catch {}
-
-          // 5. Eski kodun profilini sil (eski kodla girişi anında engeller)
-          await deleteDoc(doc(db, "students", oldUid));
-          try { await deleteDoc(doc(db, "users", oldUid)); } catch {}
+          await migrateStudentToNewCode(stu, existingCodes);
           okCount++;
         } catch (err) {
           console.error("Kod yenileme hatası:", stu.fullName, err);
@@ -528,7 +488,7 @@ export function renderStudentsModule(root) {
       }
 
       await loadAllAdminData();
-      showToast(`${stuClassFilter}: ${okCount} kod yenilendi${errCount ? `, ${errCount} hata` : ""}. Artık 'A4 Kes–Dağıt Giriş Kartları'nı yazdırabilirsiniz.`, errCount ? "warn" : "ok");
+      showToast(`${stuClassFilter}: ${okCount} kod 6 haneli rakam olarak yenilendi${errCount ? `, ${errCount} hata` : ""}.`, errCount ? "warn" : "ok");
     } catch (err) {
       showToast("İşlem hatası: " + err.message, "err");
     } finally {

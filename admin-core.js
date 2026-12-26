@@ -1,18 +1,18 @@
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
 import {
-  getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, serverTimestamp
+  getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
-import { renderStudentsModule } from "./mod-students.js";
+import { renderStudentsModule } from "./mod-students.js?v=20261226";
 import { renderTestsModule } from "./mod-tests.js";
 import { renderAnalyticsSection } from "./mod-analytics.js";
 import { renderClassroomModule } from "./mod-classroom.js";
 import { renderReportsModule } from "./mod-reports.js";
 import { renderWeeklyBriefModule } from "./mod-weekly-brief.js";
-import { renderLiveQuizModule } from "./mod-live-quiz.js?v=20261225d";
+import { renderLiveQuizModule } from "./mod-live-quiz.js?v=20261226";
 import { renderStudyPacksModule } from "./mod-study-packs.js";
-import { renderDuelsModule } from "./mod-duels.js?v=20261225a";
+import { renderDuelsModule } from "./mod-duels.js?v=20261226";
 
 export const FIREBASE_CONFIG = window.DKAB_FIREBASE_CONFIG || { apiKey: "BURAYA_API_KEY", projectId: "BURAYA_PROJECT_ID" };
 export const CLASSES = Array.isArray(window.DKAB_CLASSES) && window.DKAB_CLASSES.length ? window.DKAB_CLASSES : ["5/A", "5/B", "5/C", "5/D"];
@@ -57,7 +57,24 @@ export async function provisionStudentAuthAccount(normCode) {
   return { uid, email };
 }
 
-export { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, serverTimestamp };
+export async function provisionUniqueStudentAuth(classId, usedSet) {
+  let lastErr = null;
+  for (let attempt = 0; attempt < 8; attempt++) {
+    const accessCode = generateUniqueAccessCode(classId, usedSet);
+    const normCode = normalizeCode(accessCode);
+    try {
+      const res = await provisionStudentAuthAccount(normCode);
+      return { ...res, accessCode, normCode };
+    } catch (err) {
+      lastErr = err;
+      if (err?.code === "auth/email-already-in-use") continue;
+      throw err;
+    }
+  }
+  throw lastErr || new Error("Benzersiz erişim kodu üretilemedi.");
+}
+
+export { doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, serverTimestamp };
 
 export const adminState = {
   teacher: null,
@@ -102,6 +119,10 @@ export function escapeHtml(str) {
 
 export function normalizeCode(code) {
   return String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+}
+
+export function isSixDigitNumericCode(code) {
+  return /^\d{6}$/.test(String(code || "").trim());
 }
 
 export function classToSlug(cls) {
@@ -165,27 +186,145 @@ export async function copyToClipboard(text, successMsg = "Panoya kopyalandı!") 
   }
 }
 
+// 6 haneli sadece rakam erişim kodu (4. sınıflar 4xxxxx, 5. sınıflar 5xxxxx)
 export function generateUniqueAccessCode(classId, usedSet) {
-  const trAscii = String(classId || "")
-    .replace(/Ç/g, "C").replace(/ç/g, "c")
-    .replace(/Ğ/g, "G").replace(/ğ/g, "g")
-    .replace(/İ/g, "I").replace(/ı/g, "i")
-    .replace(/Ö/g, "O").replace(/ö/g, "o")
-    .replace(/Ş/g, "S").replace(/ş/g, "s")
-    .replace(/Ü/g, "U").replace(/ü/g, "u");
-  const prefix = (classToSlug(trAscii) || "5A").slice(0, 6);
-  for (let i = 0; i < 200; i++) {
-    const num = Math.floor(1000 + Math.random() * 9000);
-    const display = `${prefix}-${num}`;
-    const norm = normalizeCode(display);
+  const gradeNum = parseInt(getGradeFromClass(classId), 10);
+  const hasGradeDigit = Number.isInteger(gradeNum) && gradeNum >= 1 && gradeNum <= 9;
+  for (let i = 0; i < 500; i++) {
+    const code = hasGradeDigit
+      ? `${gradeNum}${String(Math.floor(Math.random() * 100000)).padStart(5, "0")}`
+      : String(Math.floor(100000 + Math.random() * 900000));
+    const norm = normalizeCode(code);
     if (!usedSet.has(norm)) {
       usedSet.add(norm);
-      return display;
+      return code;
     }
   }
-  const fallback = `${prefix}-${Date.now().toString().slice(-4)}`;
+  const tail = String(Date.now()).slice(-5);
+  const fallback = hasGradeDigit ? `${gradeNum}${tail}` : `9${tail}`;
   usedSet.add(normalizeCode(fallback));
   return fallback;
+}
+
+export async function migrateStudentToNewCode(stu, existingCodes) {
+  const oldUid = stu.uid;
+  const { uid: newUid, accessCode: newCode } = await provisionUniqueStudentAuth(stu.classId, existingCodes);
+
+  // 1. Yeni öğrenci ve kullanıcı profilini oluştur
+  await setDoc(doc(db, "students", newUid), {
+    fullName: stu.fullName,
+    schoolNo: stu.schoolNo || "",
+    classId: stu.classId,
+    accessCode: newCode,
+    active: stu.active !== false,
+    createdAt: stu.createdAt || serverTimestamp(),
+    codeUpdatedAt: serverTimestamp()
+  });
+  await setDoc(doc(db, "users", newUid), {
+    role: "student",
+    classId: stu.classId,
+    fullName: stu.fullName,
+    createdAt: serverTimestamp()
+  });
+
+  // 2. Geçmiş sınav girişimlerini ve cevaplarını yeni UID'ye taşı
+  const stuAttempts = adminState.attempts.filter((a) => a.studentUid === oldUid);
+  const migratedTests = new Set();
+  for (const att of stuAttempts) {
+    await updateDoc(doc(db, "testAttempts", att.id), { studentUid: newUid });
+    try { await updateDoc(doc(db, "studentAnswers", att.id), { studentUid: newUid }); } catch {}
+    att.studentUid = newUid;
+    migratedTests.add(att.testId);
+  }
+
+  // 3. Tamamlanan test kilitlerini (completedTests) taşı
+  for (const tid of migratedTests) {
+    const oldLockRef = doc(db, "completedTests", `${tid}_${oldUid}`);
+    const oldLockSnap = await getDoc(oldLockRef);
+    if (oldLockSnap.exists()) {
+      await setDoc(doc(db, "completedTests", `${tid}_${newUid}`), {
+        ...oldLockSnap.data(),
+        studentUid: newUid
+      });
+      await deleteDoc(oldLockRef);
+    }
+  }
+
+  // 4. Sınıf içi yoklama/ödev/davranış kayıtlarını taşı
+  for (const sess of adminState.classroomSessions) {
+    if (sess.records && sess.records[oldUid]) {
+      const updatedRecords = { ...sess.records };
+      updatedRecords[newUid] = updatedRecords[oldUid];
+      delete updatedRecords[oldUid];
+      await updateDoc(doc(db, "classroomSessions", sess.id), { records: updatedRecords });
+      sess.records = updatedRecords;
+    }
+  }
+
+  // 4b. Öğrenci sınıf içi özetini (studentSummaries) yeni UID'ye taşı
+  try {
+    const oldSumRef = doc(db, "studentSummaries", oldUid);
+    const oldSumSnap = await getDoc(oldSumRef);
+    if (oldSumSnap.exists()) {
+      await setDoc(doc(db, "studentSummaries", newUid), { ...oldSumSnap.data(), studentUid: newUid });
+      await deleteDoc(oldSumRef);
+    }
+  } catch {}
+
+  // 4c. Bilgi Kalesi (Düello) profili ve maç kayıtlarını yeni UID'ye taşı
+  try {
+    const oldDuelProfRef = doc(db, "duelProfiles", oldUid);
+    const oldDuelProfSnap = await getDoc(oldDuelProfRef);
+    if (oldDuelProfSnap.exists()) {
+      await setDoc(doc(db, "duelProfiles", newUid), { ...oldDuelProfSnap.data(), uid: newUid, updatedAt: Date.now() }, { merge: true });
+      await deleteDoc(oldDuelProfRef);
+    }
+  } catch {}
+
+  try {
+    const [chalSnaps, oppSnaps] = await Promise.all([
+      getDocs(query(collection(db, "duels"), where("challengerUid", "==", oldUid))).catch(() => ({ docs: [] })),
+      getDocs(query(collection(db, "duels"), where("opponentUid", "==", oldUid))).catch(() => ({ docs: [] }))
+    ]);
+    for (const d of chalSnaps.docs) {
+      const data = d.data();
+      const patch = { challengerUid: newUid };
+      if (data.winnerUid === oldUid) patch.winnerUid = newUid;
+      await updateDoc(d.ref, patch);
+    }
+    for (const d of oppSnaps.docs) {
+      const data = d.data();
+      const patch = { opponentUid: newUid };
+      if (data.winnerUid === oldUid) patch.winnerUid = newUid;
+      await updateDoc(d.ref, patch);
+    }
+  } catch {}
+
+  // 4d. Çalışma paketleri ve ilerlemelerini taşı
+  try {
+    const progSnaps = await getDocs(query(collection(db, "studyPackProgress"), where("studentUid", "==", oldUid)));
+    for (const d of progSnaps.docs) {
+      const data = d.data();
+      const newDocId = data.packId ? `${data.packId}_${newUid}` : `${d.id}_${newUid}`;
+      await setDoc(doc(db, "studyPackProgress", newDocId), { ...data, studentUid: newUid });
+      await deleteDoc(d.ref);
+    }
+  } catch {}
+
+  try {
+    const packSnaps = await getDocs(query(collection(db, "studyPacks"), where("targetStudentUids", "array-contains", oldUid)));
+    for (const d of packSnaps.docs) {
+      const list = Array.isArray(d.data().targetStudentUids) ? d.data().targetStudentUids : [];
+      const nextList = [...new Set(list.map((u) => (u === oldUid ? newUid : u)))];
+      await updateDoc(d.ref, { targetStudentUids: nextList });
+    }
+  } catch {}
+
+  // 5. Eski kodun profilini sil (eski kodla girişi anında engeller)
+  await deleteDoc(doc(db, "students", oldUid));
+  try { await deleteDoc(doc(db, "users", oldUid)); } catch {}
+
+  return { newUid, newCode };
 }
 
 export function destroyCharts() {
@@ -459,6 +598,13 @@ export async function updateStudentProfile(studentUid, { fullName, schoolNo, cla
         await updateDoc(sumRef, { classId: cleanClass });
       }
     } catch {}
+    try {
+      const dpRef = doc(db, "duelProfiles", studentUid);
+      const dpSnap = await getDoc(dpRef);
+      if (dpSnap.exists()) {
+        await updateDoc(dpRef, { fullName: cleanName, classId: cleanClass, grade: parseInt(getGradeFromClass(cleanClass), 10) || 5, updatedAt: Date.now() });
+      }
+    } catch {}
 
     await loadAllAdminData();
     showToast(`${cleanName} (${cleanClass}) bilgileri başarıyla güncellendi.`);
@@ -476,78 +622,17 @@ export async function regenerateSingleStudentCode(studentUid, reopenModal = fals
   const stu = adminState.students.find((s) => s.uid === studentUid);
   if (!stu) return null;
   const onay = confirm(
-    `${stu.fullName} (${stu.classId}) öğrencisinin erişim kodu YENİLENECEK.\n\n` +
+    `${stu.fullName} (${stu.classId}) öğrencisinin erişim kodu 6 haneli sayısal kod olarak YENİLENECEK.\n\n` +
     `• Eski kod (${stu.accessCode}) anında geçersiz olacak.\n` +
-    `• Tüm sınav sonuçları, yoklama ve davranış kayıtları KORUNACAK.\n\nDevam edilsin mi?`
+    `• Tüm sınav sonuçları, düello kupaları, yoklama ve davranış kayıtları KORUNACAK.\n\nDevam edilsin mi?`
   );
   if (!onay) return null;
 
   const existingCodes = new Set(adminState.students.map((s) => normalizeCode(s.accessCode)));
-  const newCode = generateUniqueAccessCode(stu.classId, existingCodes);
-  const newNorm = normalizeCode(newCode);
-  const oldUid = stu.uid;
 
-  setLoading(true, `${stu.fullName} için yeni kod oluşturuluyor...`);
+  setLoading(true, `${stu.fullName} için yeni 6 haneli kod oluşturuluyor...`);
   try {
-    const { uid: newUid } = await provisionStudentAuthAccount(newNorm);
-
-    await setDoc(doc(db, "students", newUid), {
-      fullName: stu.fullName,
-      schoolNo: stu.schoolNo || "",
-      classId: stu.classId,
-      accessCode: newCode,
-      active: true,
-      createdAt: stu.createdAt || serverTimestamp(),
-      codeUpdatedAt: serverTimestamp()
-    });
-    await setDoc(doc(db, "users", newUid), {
-      role: "student",
-      classId: stu.classId,
-      fullName: stu.fullName,
-      createdAt: serverTimestamp()
-    });
-
-    const stuAttempts = adminState.attempts.filter((a) => a.studentUid === oldUid);
-    const migratedTests = new Set();
-    for (const att of stuAttempts) {
-      await updateDoc(doc(db, "testAttempts", att.id), { studentUid: newUid });
-      try { await updateDoc(doc(db, "studentAnswers", att.id), { studentUid: newUid }); } catch {}
-      migratedTests.add(att.testId);
-    }
-
-    for (const tid of migratedTests) {
-      const oldLockRef = doc(db, "completedTests", `${tid}_${oldUid}`);
-      const oldLockSnap = await getDoc(oldLockRef);
-      if (oldLockSnap.exists()) {
-        await setDoc(doc(db, "completedTests", `${tid}_${newUid}`), {
-          ...oldLockSnap.data(),
-          studentUid: newUid
-        });
-        await deleteDoc(oldLockRef);
-      }
-    }
-
-    for (const sess of adminState.classroomSessions) {
-      if (sess.records && sess.records[oldUid]) {
-        const updatedRecords = { ...sess.records };
-        updatedRecords[newUid] = updatedRecords[oldUid];
-        delete updatedRecords[oldUid];
-        await updateDoc(doc(db, "classroomSessions", sess.id), { records: updatedRecords });
-      }
-    }
-
-    try {
-      const oldSumRef = doc(db, "studentSummaries", oldUid);
-      const oldSumSnap = await getDoc(oldSumRef);
-      if (oldSumSnap.exists()) {
-        await setDoc(doc(db, "studentSummaries", newUid), { ...oldSumSnap.data(), studentUid: newUid });
-        await deleteDoc(oldSumRef);
-      }
-    } catch {}
-
-    await deleteDoc(doc(db, "students", oldUid));
-    try { await deleteDoc(doc(db, "users", oldUid)); } catch {}
-
+    const { newUid, newCode } = await migrateStudentToNewCode(stu, existingCodes);
     await loadAllAdminData();
     showToast(`${stu.fullName} yeni kodu: ${newCode} (Eski kod iptal edildi)`);
     if (reopenModal) openStudentDetailModal(newUid);
