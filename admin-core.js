@@ -4,7 +4,7 @@ import {
   getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
-import { renderStudentsModule } from "./mod-students.js?v=20261226c";
+import { renderStudentsModule } from "./mod-students.js?v=20261226b";
 import { renderTestsModule } from "./mod-tests.js";
 import { renderAnalyticsSection } from "./mod-analytics.js";
 import { renderClassroomModule } from "./mod-classroom.js";
@@ -639,12 +639,7 @@ export async function regenerateSingleStudentCode(studentUid, reopenModal = fals
     return { newUid, newCode };
   } catch (err) {
     console.error("Tekil kod yenileme hatası:", err);
-    const isRateLimited = err?.code === "auth/too-many-requests" || String(err?.message || "").includes("too-many-requests");
-    if (isRateLimited) {
-      showToast("Firebase geçici hız limiti doldu (too-many-requests). 15–20 dk bekleyin veya farklı internet (mobil veri) ile tekrar deneyin.", "err");
-    } else {
-      showToast("Şifre yenilenemedi: " + err.message, "err");
-    }
+    showToast("Kod yenilenemedi: " + err.message, "err");
     return null;
   } finally {
     setLoading(false);
