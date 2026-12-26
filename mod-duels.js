@@ -11,6 +11,7 @@ let allDuels = [];
 let duelConfig = { enabledGrades: [4, 5, 6], questionsPerMatch: 7, timePerQuestion: 15, dailyBotCupLimit: 3 };
 let poolSummary = { total: 0, byGrade: {} };
 let clsFilter = "ALL";
+let hideZeroMatches = false;
 
 async function loadDuelAdminData() {
   try {
@@ -53,7 +54,7 @@ function renderDuelView(root) {
   const pendingCount = allDuels.filter((d) => d.status === "pending").length;
   const activeStudents = adminState.students.filter((s) => s.active !== false);
   const missingSyncCount = activeStudents.filter((s) => !duelProfiles.some((p) => p.uid === s.uid)).length;
-  const filteredProfiles = duelProfiles.filter((p) => clsFilter === "ALL" || p.classId === clsFilter);
+  const filteredProfiles = duelProfiles.filter((p) => (clsFilter === "ALL" || p.classId === clsFilter) && (!hideZeroMatches || (p.matchesPlayed || 0) > 0));
 
   root.innerHTML = `
     <div class="flex flex-wrap items-center justify-between gap-3">
@@ -93,20 +94,25 @@ function renderDuelView(root) {
     <div class="grid grid-cols-1 lg:grid-cols-2 gap-4">
       <section class="bg-white rounded-3xl p-5 border border-slate-200 shadow-sm space-y-3">
         <h3 class="font-black text-slate-900 text-base">📦 Soru Havuzu Durumu (<code>soru-havuzu.json</code>)</h3>
-        ${poolSummary.total === 0 ? `
-          <div class="p-4 rounded-2xl bg-amber-50 border border-amber-200 text-xs font-bold text-amber-900">
-            ⚠️ <code>soru-havuzu.json</code> bulunamadı veya boş. GitHub deponun ana klasörüne yüklediğinizde otomatik tanınır.
-          </div>
-        ` : `
-          <div class="space-y-2">
-            ${Object.entries(poolSummary.byGrade).sort((a, b) => Number(a[0]) - Number(b[0])).map(([g, info]) => `
-              <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
-                <span class="font-black text-teal-900">${escapeHtml(g)}. Sınıf Havuzu (${info.total} soru)</span>
-                <div class="flex flex-wrap gap-1.5">
-                  ${Object.entries(info.byDers).map(([ders, cnt]) => `<span class="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-slate-700">${escapeHtml(ders)}: <strong>${cnt}</strong></span>`).join("")}
+        <div class="space-y-2">
+          ${grades.map((g) => {
+            const info = poolSummary.byGrade[String(g)] || { total: 0, byDers: {} };
+            const isOpen = (duelConfig.enabledGrades || []).includes(g);
+            return `
+              <div class="p-3 rounded-2xl ${info.total > 0 && isOpen ? "bg-emerald-50/60 border-emerald-200" : "bg-slate-50 border-slate-200"} border flex flex-wrap items-center justify-between gap-2 text-xs font-bold">
+                <div class="flex items-center gap-2">
+                  <span class="font-black text-slate-900">${escapeHtml(g)}. Sınıf</span>
+                  <span class="px-2 py-0.5 rounded-full text-[10px] font-black ${isOpen ? "bg-emerald-100 text-emerald-800" : "bg-slate-200 text-slate-600"}">${isOpen ? "● Açık" : "○ Kapalı"}</span>
+                  <span class="text-teal-800 font-black">${info.total} soru</span>
                 </div>
-              </div>`).join("")}
-          </div>`}
+                <div class="flex flex-wrap gap-1.5">
+                  ${Object.keys(info.byDers).length
+                    ? Object.entries(info.byDers).map(([ders, cnt]) => `<span class="px-2 py-0.5 rounded-lg bg-white border border-slate-200 text-slate-700">${escapeHtml(ders)}: <strong>${cnt}</strong></span>`).join("")
+                    : `<span class="text-[11px] text-slate-400 font-semibold">Havuzda soru yok</span>`}
+                </div>
+              </div>`;
+          }).join("")}
+        </div>
         <p class="text-[11px] text-slate-500 font-semibold">Yeni ünite veya 4. sınıf soruları eklendiğinde yalnızca tek <code>soru-havuzu.json</code> dosyasını güncellemeniz yeterlidir.</p>
       </section>
 
@@ -151,6 +157,10 @@ function renderDuelView(root) {
       <div class="flex flex-wrap items-center justify-between gap-2">
         <h3 class="font-black text-slate-900 text-base">🏆 Bilgi Kalesi Liderlik Tablosu (${filteredProfiles.length} Öğrenci)</h3>
         <div class="flex flex-wrap items-center gap-2">
+          <label class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl bg-slate-50 border border-slate-200 text-xs font-extrabold cursor-pointer">
+            <input id="duel-hide-zero" type="checkbox" class="accent-teal-700" ${hideZeroMatches ? "checked" : ""} />
+            <span>Sadece Oynayanlar</span>
+          </label>
           <select id="duel-cls-filter" class="px-3 py-1.5 rounded-xl border-2 border-slate-200 text-xs font-extrabold bg-white">
             <option value="ALL" ${clsFilter === "ALL" ? "selected" : ""}>Tüm Sınıflar</option>
             ${CLASSES.map((c) => `<option value="${escapeHtml(c)}" ${clsFilter === c ? "selected" : ""}>${escapeHtml(c)}</option>`).join("")}
@@ -193,19 +203,30 @@ function renderDuelView(root) {
       <h3 class="font-black text-slate-900 text-base">📜 Son Meydan Okumalar (Son 20)</h3>
       ${allDuels.length === 0 ? `<div class="text-xs text-slate-400 font-bold text-center py-4">Henüz oynanmış bir düello yok.</div>` : `
       <div class="space-y-2">
-        ${allDuels.slice(0, 20).map((d) => `
+        ${allDuels.slice(0, 20).map((d) => {
+          const isDone = d.status === "completed";
+          const cScore = Number(d.challengerScore || 0);
+          const oScore = Number(d.opponentScore || 0);
+          const cWon = isDone && cScore > oScore;
+          const oWon = isDone && oScore > cScore;
+          const isDraw = isDone && cScore === oScore;
+          const statusBadge = isDone
+            ? (isDraw
+              ? `<span class="px-2 py-0.5 rounded-lg font-black bg-indigo-100 text-indigo-800">🤝 Berabere</span>`
+              : `<span class="px-2 py-0.5 rounded-lg font-black bg-emerald-100 text-emerald-800">✓ Bitti</span>`)
+            : `<span class="px-2 py-0.5 rounded-lg font-black bg-amber-100 text-amber-900">⏳ Rakip Bekleniyor</span>`;
+          return `
           <div class="p-3 rounded-2xl bg-slate-50 border border-slate-200 flex flex-wrap items-center justify-between gap-2 text-xs">
-            <div>
-              <span class="px-2 py-0.5 rounded-lg font-black ${d.status === "completed" ? "bg-emerald-100 text-emerald-800" : d.status === "pending" ? "bg-amber-100 text-amber-900" : "bg-slate-200 text-slate-600"}">
-                ${d.status === "completed" ? "✓ Bitti" : d.status === "pending" ? "⏳ Bekliyor" : d.status}
-              </span>
-              <span class="font-black text-slate-900 ml-1.5">${escapeHtml(d.challengerName)} (${d.challengerScore || 0})</span>
-              <span class="text-slate-400 mx-1">vs</span>
-              <span class="font-black text-slate-900">${escapeHtml(d.opponentName)} (${d.opponentScore || 0})</span>
-              <span class="text-slate-400 ml-2">${escapeHtml(formatDateTr(d.updatedAt || d.createdAt))}</span>
+            <div class="flex flex-wrap items-center gap-1.5">
+              ${statusBadge}
+              <span class="font-black ${cWon ? "px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300" : "text-slate-900"}">${cWon ? "🏆 " : ""}${escapeHtml(d.challengerName)} (${cScore})</span>
+              <span class="text-slate-400 font-bold">vs</span>
+              <span class="font-black ${oWon ? "px-2 py-0.5 rounded-lg bg-emerald-100 text-emerald-900 border border-emerald-300" : "text-slate-900"}">${oWon ? "🏆 " : ""}${escapeHtml(d.opponentName)} (${oScore})</span>
+              <span class="text-slate-400 text-[11px] ml-1">${escapeHtml(formatDateTr(d.updatedAt || d.createdAt))}</span>
             </div>
             <button type="button" data-del-duel="${escapeHtml(d.id)}" class="px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-black text-[11px]">Sil</button>
-          </div>`).join("")}
+          </div>`;
+        }).join("")}
       </div>`}
     </section>
   `;
@@ -252,6 +273,7 @@ function renderDuelView(root) {
       duelConfig = { enabledGrades, questionsPerMatch, timePerQuestion, dailyBotCupLimit, updatedAt: Date.now() };
       await setDoc(doc(db, "duelSettings", "config"), duelConfig, { merge: true });
       showToast("Düello ayarları kaydedildi!");
+      renderDuelView(root);
     } catch (err) {
       showToast("Kayıt hatası: " + err.message, "err");
     } finally { setLoading(false); }
@@ -259,6 +281,11 @@ function renderDuelView(root) {
 
   root.querySelector("#duel-cls-filter")?.addEventListener("change", (e) => {
     clsFilter = e.target.value;
+    renderDuelView(root);
+  });
+
+  root.querySelector("#duel-hide-zero")?.addEventListener("change", (e) => {
+    hideZeroMatches = e.target.checked;
     renderDuelView(root);
   });
 

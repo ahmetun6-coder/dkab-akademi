@@ -134,32 +134,113 @@
       </div>
     </section>
 
-    <!-- LIVE QUIZ BANNER -->
-    <a href="live-quiz.html" class="block bg-gradient-to-r from-indigo-600 via-purple-600 to-teal-600 rounded-3xl p-4 sm:p-5 text-white shadow-lg hover:scale-[1.01] transition flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
-        <div class="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center text-2xl shrink-0">🏆</div>
-        <div>
-          <div class="font-black text-base sm:text-lg">Canlı Yarışma Odası & Bireysel Arena</div>
-          <div class="text-xs text-indigo-100 font-semibold">Oda koduyla canlı yarışmaya katıl, jokerlerini kullan ve parkurda zirveye çık!</div>
-        </div>
-      </div>
-      <span class="px-4 py-2 rounded-xl bg-amber-400 text-amber-950 font-black text-xs sm:text-sm shadow">Yarışmaya Gir →</span>
-    </a>
-
-    <!-- DUEL / BİLGİ KALESİ BANNER -->
-    <a href="duel.html" class="block bg-gradient-to-r from-amber-500 via-orange-500 to-rose-600 rounded-3xl p-4 sm:p-5 text-white shadow-lg hover:scale-[1.01] transition flex flex-wrap items-center justify-between gap-3">
-      <div class="flex items-center gap-3">
-        <div class="w-12 h-12 rounded-2xl bg-white/20 flex items-center justify-center text-2xl shrink-0">⚔️</div>
-        <div>
-          <div class="flex flex-wrap items-center gap-2">
-            <span class="font-black text-base sm:text-lg">Bilgi Kalesi — 1'e 1 Meydan Okuma</span>
-            <span id="duel-pending-pill" class="hidden px-2.5 py-0.5 rounded-full bg-white text-rose-700 font-black text-[11px] shadow animate-pulse">🔔 0 Meydan Okuma!</span>
+    <!-- 2x2 LARGE CHARACTER NAVIGATION CARDS -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+      <!-- CARD 1: CANLI YARIŞMA -->
+      <a href="live-quiz.html" class="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-rose-500 via-red-500 to-orange-500 p-5 sm:p-6 text-white shadow-lg hover:shadow-xl hover:scale-[1.015] active:scale-[0.99] transition flex flex-col justify-between min-h-[250px]">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <h3 class="text-xl sm:text-2xl font-black tracking-tight flex items-center gap-2">🚀 CANLI YARIŞMA</h3>
+            <p class="text-xs sm:text-sm text-rose-50 font-bold mt-1 leading-snug">Öğretmeninin verdiği 6 haneli kodu gir, yarışmaya katıl!</p>
           </div>
-          <div class="text-xs text-amber-50 font-semibold">Avatarını seç, arkadaşlarına meydan oku, kupa kazan ve bilgi kalesini fethet!</div>
+          <span id="live-active-pill" class="hidden px-3 py-1 rounded-full bg-white/25 backdrop-blur border border-white/40 text-white font-black text-[11px] shrink-0 animate-pulse">● CANLI</span>
         </div>
-      </div>
-      <span class="px-4 py-2 rounded-xl bg-slate-900 text-amber-300 font-black text-xs sm:text-sm shadow">Arenaya Gir →</span>
-    </a>
+        <div class="my-3 flex justify-center">
+          <svg viewBox="0 0 120 120" class="w-24 h-24 sm:w-28 sm:h-28 drop-shadow-md group-hover:-translate-y-1 transition-transform" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M36 86 C26 92 22 104 22 104 C22 104 34 100 40 90 Z" fill="#FDE047"/>
+            <path d="M38 84 C31 89 29 97 29 97 C29 97 37 94 42 87 Z" fill="#F97316"/>
+            <path d="M44 54 L26 62 L38 78 L52 68 Z" fill="#EF4444" stroke="#7F1D1D" stroke-width="3" stroke-linejoin="round"/>
+            <path d="M68 78 L60 96 L44 84 L54 70 Z" fill="#EF4444" stroke="#7F1D1D" stroke-width="3" stroke-linejoin="round"/>
+            <path d="M92 28 C72 28 52 44 42 66 L54 78 C76 68 92 48 92 28 Z" fill="#FFFFFF" stroke="#7F1D1D" stroke-width="3.5" stroke-linejoin="round"/>
+            <path d="M92 28 C82 28 73 32 66 38 L82 54 C88 47 92 38 92 28 Z" fill="#EF4444" stroke="#7F1D1D" stroke-width="3.5" stroke-linejoin="round"/>
+            <circle cx="64" cy="56" r="10" fill="#38BDF8" stroke="#7F1D1D" stroke-width="3.5"/>
+            <circle cx="61" cy="53" r="3" fill="#E0F2FE"/>
+            <circle cx="28" cy="36" r="3.5" fill="#FDE047"/>
+            <circle cx="94" cy="74" r="3" fill="#FDE047"/>
+          </svg>
+        </div>
+        <div class="w-full py-2.5 rounded-2xl bg-white/25 group-hover:bg-white/35 backdrop-blur text-center font-black text-sm text-white shadow-xs transition">Koda Gir ve Katıl</div>
+      </a>
+
+      <!-- CARD 2: BİLGİ KALESİ (DÜELLO) -->
+      <a href="duel.html" class="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-purple-600 via-violet-600 to-fuchsia-600 p-5 sm:p-6 text-white shadow-lg hover:shadow-xl hover:scale-[1.015] active:scale-[0.99] transition flex flex-col justify-between min-h-[250px]">
+        <div class="flex items-start justify-between gap-2">
+          <div>
+            <h3 class="text-xl sm:text-2xl font-black tracking-tight flex items-center gap-2">⚔️ BİLGİ KALESİ</h3>
+            <p class="text-xs sm:text-sm text-purple-100 font-bold mt-1 leading-snug">Arkadaşlarına meydan oku, kupaları topla!</p>
+          </div>
+          <span id="duel-pending-pill" class="hidden px-3 py-1 rounded-full bg-white text-purple-800 font-black text-[11px] shrink-0 shadow animate-pulse">🔔 0 Meydan Okuma</span>
+        </div>
+        <div class="my-3 flex justify-center">
+          <svg viewBox="0 0 120 120" class="w-24 h-24 sm:w-28 sm:h-28 drop-shadow-md group-hover:-translate-y-1 transition-transform" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <path d="M60 18 C43 18 34 29 34 45 L34 56 L86 56 L86 45 C86 29 77 18 60 18 Z" fill="#CBD5E1" stroke="#334155" stroke-width="3.5"/>
+            <path d="M44 24 L44 38 M60 20 L60 36 M76 24 L76 38" stroke="#64748B" stroke-width="3" stroke-linecap="round"/>
+            <rect x="42" y="40" width="36" height="22" rx="9" fill="#FED7AA" stroke="#334155" stroke-width="3"/>
+            <circle cx="53" cy="50" r="2.8" fill="#1E293B"/>
+            <circle cx="67" cy="50" r="2.8" fill="#1E293B"/>
+            <path d="M55 56 Q60 60 65 56" stroke="#1E293B" stroke-width="2.5" stroke-linecap="round"/>
+            <rect x="38" y="64" width="44" height="34" rx="12" fill="#94A3B8" stroke="#334155" stroke-width="3.5"/>
+            <path d="M24 62 L44 62 L44 82 C44 92 34 98 34 98 C34 98 24 92 24 82 Z" fill="#D97706" stroke="#334155" stroke-width="3.5" stroke-linejoin="round"/>
+            <path d="M34 68 L34 90 M28 77 L40 77" stroke="#FDE68A" stroke-width="3" stroke-linecap="round"/>
+            <path d="M90 42 L98 42 L95 76 L87 76 Z" fill="#E2E8F0" stroke="#334155" stroke-width="3" stroke-linejoin="round"/>
+            <rect x="83" y="75" width="16" height="5" rx="2.5" fill="#F59E0B" stroke="#334155" stroke-width="2.5"/>
+          </svg>
+        </div>
+        <div class="w-full py-2.5 rounded-2xl bg-white/25 group-hover:bg-white/35 backdrop-blur text-center font-black text-sm text-white shadow-xs transition">Meydan Oku</div>
+      </a>
+
+      <!-- CARD 3: TESTLERİM -->
+      <button id="card-go-tests" type="button" class="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-emerald-500 via-teal-500 to-teal-600 p-5 sm:p-6 text-white text-left shadow-lg hover:shadow-xl hover:scale-[1.015] active:scale-[0.99] transition flex flex-col justify-between min-h-[250px]">
+        <div class="flex items-start justify-between gap-2 w-full">
+          <div>
+            <h3 class="text-xl sm:text-2xl font-black tracking-tight flex items-center gap-2">📝 TESTLERİM</h3>
+            <p class="text-xs sm:text-sm text-emerald-50 font-bold mt-1 leading-snug">Haftalık testlerini çöz, puanını hemen gör!</p>
+          </div>
+          <span id="card-new-tests-pill" class="hidden px-3 py-1 rounded-full bg-white/25 backdrop-blur border border-white/40 text-white font-black text-[11px] shrink-0">✨ 0 Yeni Test</span>
+        </div>
+        <div class="my-3 flex justify-center w-full">
+          <svg viewBox="0 0 120 120" class="w-24 h-24 sm:w-28 sm:h-28 drop-shadow-md group-hover:-translate-y-1 transition-transform" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <rect x="28" y="24" width="54" height="72" rx="10" fill="#FFFFFF" stroke="#0F172A" stroke-width="3.5"/>
+            <path d="M24 38 H34 M24 52 H34 M24 66 H34 M24 80 H34" stroke="#0F172A" stroke-width="4" stroke-linecap="round"/>
+            <circle cx="48" cy="54" r="3.5" fill="#0F172A"/>
+            <circle cx="64" cy="54" r="3.5" fill="#0F172A"/>
+            <path d="M50 64 Q56 71 62 64" stroke="#0F172A" stroke-width="3" stroke-linecap="round"/>
+            <circle cx="42" cy="60" r="3.5" fill="#FDA4AF"/>
+            <circle cx="70" cy="60" r="3.5" fill="#FDA4AF"/>
+            <path d="M92 30 L102 36 L86 78 L76 72 Z" fill="#FACC15" stroke="#0F172A" stroke-width="3" stroke-linejoin="round"/>
+            <path d="M76 72 L86 78 L75 88 Z" fill="#FDE68A" stroke="#0F172A" stroke-width="3" stroke-linejoin="round"/>
+            <circle cx="76" cy="86" r="2.5" fill="#0F172A"/>
+          </svg>
+        </div>
+        <div class="w-full py-2.5 rounded-2xl bg-white/25 group-hover:bg-white/35 backdrop-blur text-center font-black text-sm text-white shadow-xs transition">Testleri Çöz</div>
+      </button>
+
+      <!-- CARD 4: KONU ANLATIMI -->
+      <button id="card-go-notes" type="button" class="group relative overflow-hidden rounded-3xl bg-gradient-to-br from-sky-500 via-blue-500 to-cyan-600 p-5 sm:p-6 text-white text-left shadow-lg hover:shadow-xl hover:scale-[1.015] active:scale-[0.99] transition flex flex-col justify-between min-h-[250px]">
+        <div class="flex items-start justify-between gap-2 w-full">
+          <div>
+            <h3 class="text-xl sm:text-2xl font-black tracking-tight flex items-center gap-2">📚 KONU ANLATIMI</h3>
+            <p class="text-xs sm:text-sm text-sky-50 font-bold mt-1 leading-snug">Ders notlarını oku, özetleri ve videoları incele!</p>
+          </div>
+        </div>
+        <div class="my-3 flex justify-center w-full">
+          <svg viewBox="0 0 120 120" class="w-24 h-24 sm:w-28 sm:h-28 drop-shadow-md group-hover:-translate-y-1 transition-transform" fill="none" xmlns="http://www.w3.org/2000/svg">
+            <ellipse cx="60" cy="58" rx="28" ry="30" fill="#B45309" stroke="#1E293B" stroke-width="3.5"/>
+            <path d="M38 36 L34 22 L48 30 Z" fill="#B45309" stroke="#1E293B" stroke-width="3" stroke-linejoin="round"/>
+            <path d="M82 36 L86 22 L72 30 Z" fill="#B45309" stroke="#1E293B" stroke-width="3" stroke-linejoin="round"/>
+            <circle cx="49" cy="48" r="10" fill="#FFFFFF" stroke="#1E293B" stroke-width="3"/>
+            <circle cx="71" cy="48" r="10" fill="#FFFFFF" stroke="#1E293B" stroke-width="3"/>
+            <line x1="59" y1="48" x2="61" y2="48" stroke="#1E293B" stroke-width="3"/>
+            <circle cx="49" cy="48" r="4" fill="#0F172A"/>
+            <circle cx="71" cy="48" r="4" fill="#0F172A"/>
+            <path d="M56 56 L64 56 L60 63 Z" fill="#F59E0B" stroke="#1E293B" stroke-width="2.5" stroke-linejoin="round"/>
+            <path d="M32 72 L60 80 L88 72 L84 96 L60 102 L36 96 Z" fill="#E0F2FE" stroke="#1E293B" stroke-width="3.5" stroke-linejoin="round"/>
+            <line x1="60" y1="80" x2="60" y2="102" stroke="#1E293B" stroke-width="3"/>
+          </svg>
+        </div>
+        <div class="w-full py-2.5 rounded-2xl bg-white/25 group-hover:bg-white/35 backdrop-blur text-center font-black text-sm text-white shadow-xs transition">Notları Oku</div>
+      </button>
+    </section>
 
     <!-- DASHBOARD TABS -->
     <div class="grid grid-cols-3 gap-1.5 bg-white p-1.5 rounded-2xl border border-slate-200 shadow-xs">
@@ -557,6 +638,17 @@
     $("tab-btn-tests").addEventListener("click", () => setDashboardTab("tests"));
     $("tab-btn-archive").addEventListener("click", () => setDashboardTab("archive"));
     $("tab-btn-tracking").addEventListener("click", () => setDashboardTab("tracking"));
+    $("card-go-tests")?.addEventListener("click", () => {
+      setDashboardTab("tests");
+      $("assigned-tests-list")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
+    $("card-go-notes")?.addEventListener("click", () => {
+      setDashboardTab("tests");
+      const target = !$("weekly-brief-container").classList.contains("hidden")
+        ? $("weekly-brief-container")
+        : (!$("study-packs-container").classList.contains("hidden") ? $("study-packs-container") : $("dash-tab-tests"));
+      target?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
 
     function showLoginError(msg) { const el = $("login-error"); el.textContent = msg; el.classList.remove("hidden"); }
 
@@ -637,9 +729,17 @@
         state.incomingDuels = duelInSnaps.docs.map((d) => ({ id: d.id, ...d.data() }));
         const dPill = $("duel-pending-pill");
         if (dPill) {
-          dPill.textContent = `🔔 ${state.incomingDuels.length} Meydan Okuma!`;
+          dPill.textContent = `🔔 ${state.incomingDuels.length} Meydan Okuma`;
           dPill.classList.toggle("hidden", state.incomingDuels.length === 0);
         }
+        try {
+          const lrSnaps = await getDocs(query(collection(db, "liveRooms"), where("active", "==", true)));
+          const hasLive = lrSnaps.docs.some((d) => {
+            const x = d.data();
+            return !x.isSoloBucket && !String(d.id).startsWith("solo_") && x.phase !== "podium";
+          });
+          $("live-active-pill")?.classList.toggle("hidden", !hasLive);
+        } catch {}
         renderDashboard();
       } catch (err) { alert("Veriler alınamadı: " + err.message); } finally { setLoading(false); }
     }
@@ -1294,6 +1394,13 @@
       $("dash-class-badge").textContent = `${state.student.classId} SINIFI`;
       $("dash-stat-assigned").textContent = split.currentTests.length;
       $("dash-stat-attempts").textContent = state.pastAttempts.length;
+      const solvedIdsSet = new Set(state.pastAttempts.map((a) => a.testId));
+      const newTestsCount = split.currentTests.filter((t) => !solvedIdsSet.has(t.id)).length;
+      const ntPill = $("card-new-tests-pill");
+      if (ntPill) {
+        ntPill.textContent = `✨ ${newTestsCount} Yeni Test`;
+        ntPill.classList.toggle("hidden", newTestsCount === 0);
+      }
       renderStudyPacksListInto($("study-packs-container"), split.currentPacks, "🎯 Sana Özel Çalışma Paketleri");
       renderWeeklyBriefCard(split.currentBriefs);
       renderArchiveTab(split);

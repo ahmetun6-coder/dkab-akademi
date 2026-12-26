@@ -1657,6 +1657,7 @@ async function startLiveRoom(quizId, root) {
       createdAt: serverTimestamp(),
       hostHeartbeatAt: Date.now(),
       active: true,
+      lateJoinAllowed: true,
       timeZone: "Europe/Istanbul"
     });
     hostRoomCode = roomCode;

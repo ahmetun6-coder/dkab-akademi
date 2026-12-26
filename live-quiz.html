@@ -52,6 +52,26 @@
 
     <!-- VIEW 1: JOIN ROOM OR SOLO PRACTICE -->
     <section id="v-home" class="space-y-6 animate-pop">
+            <!-- QUICK LOGIN BOX (IF NOT LOGGED IN) -->
+      <div id="quick-login-box" class="hidden bg-white/10 backdrop-blur border-2 border-amber-400/70 rounded-3xl p-5 sm:p-6 space-y-4 shadow-2xl">
+        <div class="text-center space-y-1">
+          <div class="text-3xl">🔐</div>
+          <h2 class="text-xl font-black text-amber-300">Önce Öğrenci Girişi Yap</h2>
+          <p class="text-xs sm:text-sm text-slate-200 font-semibold">Canlı yarışmaya katılmak için kendi adın ve öğrenci erişim kodunla buradan hemen giriş yapabilirsin.</p>
+        </div>
+        <form id="lq-quick-login-form" class="max-w-sm mx-auto space-y-3">
+          <input id="lq-inp-fullname" type="text" required autocomplete="name" placeholder="Ad Soyad (Örn: Ahmet Yılmaz)"
+            class="w-full px-4 py-3 rounded-xl bg-slate-900/80 border-2 border-white/20 focus:border-amber-400 focus:outline-none text-sm font-bold text-white" />
+          <input id="lq-inp-code" type="text" required autocomplete="off" placeholder="Öğrenci Erişim Kodu (Örn: 4A-1234)"
+            class="w-full px-4 py-3 rounded-xl bg-slate-900/80 border-2 border-white/20 focus:border-amber-400 focus:outline-none text-sm font-extrabold uppercase tracking-wider text-white" />
+          <div id="lq-login-err" class="hidden text-xs font-bold text-rose-300 text-center bg-rose-950/60 p-2.5 rounded-xl border border-rose-500/40"></div>
+          <button id="lq-btn-login" type="submit" class="w-full py-3 rounded-2xl bg-teal-500 hover:bg-teal-400 text-slate-950 font-black text-sm shadow-lg transition">Giriş Yap ve Devam Et →</button>
+        </form>
+        <div class="text-center">
+          <a href="index.html" class="text-xs font-bold text-amber-200 hover:underline">veya Ana Panelden Giriş Yap →</a>
+        </div>
+      </div>
+
       <!-- AUTO RECONNECT BANNER -->
       <div id="reconnect-banner" class="hidden p-4 rounded-2xl bg-amber-400/20 border-2 border-amber-400 text-amber-200 text-center font-black text-sm animate-pulse">
         🔄 Aktif yarışma odasına otomatik bağlanılıyor, lütfen bekle...
@@ -234,7 +254,7 @@
 
   <script type="module">
     import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-app.js";
-    import { getAuth, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
+    import { getAuth, onAuthStateChanged, signInWithEmailAndPassword, signOut } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-auth.js";
     import { getFirestore, doc, getDoc, setDoc, updateDoc, collection, getDocs, onSnapshot } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
     const FIREBASE_CONFIG = window.DKAB_FIREBASE_CONFIG || {};
@@ -610,19 +630,73 @@
       try { localStorage.removeItem(k); } catch {}
     }
 
-    // Auth check
-    onAuthStateChanged(auth, async (user) => {
-      if (!user) {
-        $("hdr-stu").textContent = "Önce öğrenci ekranından giriş yapmalısın.";
+    function normalizeTrLq(str) { return String(str || "").trim().replace(/\s+/g, " ").toLocaleLowerCase("tr-TR"); }
+    function normalizeCodeLq(code) { return String(code || "").toUpperCase().replace(/[^A-Z0-9]/g, ""); }
+
+    $("lq-quick-login-form")?.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const errEl = $("lq-login-err");
+      const btn = $("lq-btn-login");
+      errEl.classList.add("hidden");
+      const fullName = $("lq-inp-fullname").value.trim();
+      const normCode = normalizeCodeLq($("lq-inp-code").value.trim());
+      if (!fullName || normCode.length < 5) {
+        errEl.textContent = "Lütfen ad soyad ve öğrenci erişim kodunu eksiksiz gir.";
+        errEl.classList.remove("hidden");
         return;
       }
-      const snap = await getDoc(doc(db, "students", user.uid));
-      if (snap.exists()) {
-        student = { uid: user.uid, ...snap.data() };
+      btn.disabled = true;
+      btn.textContent = "Giriş yapılıyor...";
+      try {
+        const cred = await signInWithEmailAndPassword(auth, `stu_${normCode.toLowerCase()}@dkabakademi.local`, `Dkab#${normCode}`);
+        const stuSnap = await getDoc(doc(db, "students", cred.user.uid));
+        if (!stuSnap.exists() || stuSnap.data().active === false) {
+          await signOut(auth);
+          throw new Error("Bu erişim kodu artık geçerli değil.");
+        }
+        const stu = stuSnap.data();
+        if (normalizeTrLq(stu.fullName) !== normalizeTrLq(fullName)) {
+          await signOut(auth);
+          throw new Error("Ad soyad bilgisi erişim koduyla uyuşmuyor.");
+        }
+        student = { uid: cred.user.uid, ...stu };
         $("hdr-stu").textContent = `${student.fullName} • ${student.classId}`;
+        $("quick-login-box")?.classList.add("hidden");
+        $("join-err")?.classList.add("hidden");
         loadSoloQuizzes();
         loadMyQuizResults();
         tryAutoReconnectLiveRoom();
+      } catch (err) {
+        const msg = err?.code && String(err.code).includes("auth/")
+          ? "Erişim kodu hatalı. Lütfen kendi öğrenci şifreni kontrol et."
+          : (err.message || "Giriş yapılamadı.");
+        errEl.textContent = msg;
+        errEl.classList.remove("hidden");
+      } finally {
+        btn.disabled = false;
+        btn.textContent = "Giriş Yap ve Devam Et →";
+      }
+    });
+
+    // Auth check
+    onAuthStateChanged(auth, async (user) => {
+      if (!user) {
+        student = null;
+        $("hdr-stu").textContent = "Giriş yapılmadı — aşağıdan giriş yapabilirsin.";
+        $("quick-login-box")?.classList.remove("hidden");
+        return;
+      }
+      const snap = await getDoc(doc(db, "students", user.uid));
+      if (snap.exists() && snap.data().active !== false) {
+        student = { uid: user.uid, ...snap.data() };
+        $("hdr-stu").textContent = `${student.fullName} • ${student.classId}`;
+        $("quick-login-box")?.classList.add("hidden");
+        loadSoloQuizzes();
+        loadMyQuizResults();
+        tryAutoReconnectLiveRoom();
+      } else {
+        student = null;
+        $("quick-login-box")?.classList.remove("hidden");
       }
     });
 
@@ -808,7 +882,9 @@
       $("join-err").classList.add("hidden");
       if (!student) {
         if (!isAuto) {
-          $("join-err").textContent = "Önce Ana Panelden giriş yapmalısın.";
+          $("quick-login-box")?.classList.remove("hidden");
+          $("quick-login-box")?.scrollIntoView({ behavior: "smooth", block: "center" });
+          $("join-err").textContent = "Önce yukarıdaki kutudan kendi adın ve öğrenci kodunla giriş yapmalısın.";
           $("join-err").classList.remove("hidden");
         }
         return;
@@ -924,23 +1000,10 @@
     });
 
     function startHostDisconnectWatcher() {
+      // Otomatik öğretmen zaman aşımı kapatıldı: Öğretmen ekranı kilitlense veya 30 dk beklese bile
+      // öğrenciler lobiden/oyundan atılmaz. Oda yalnızca öğretmen "Odayı Kapat" dediğinde sonlanır.
       if (hostWatchInterval) { clearInterval(hostWatchInterval); hostWatchInterval = null; }
-      hostWatchInterval = setInterval(() => {
-        if (mode !== "live" || !isGameActive() || !roomData) return;
-        // Sadece yeni heartbeat destekli odalarda zaman aşımı uygula
-        if (!roomData.hostHeartbeatAt) return;
-        const silentSec = Math.floor((Date.now() - lastHostSeenMs) / 1000);
-        const warnBanner = $("host-disconnect-banner");
-        const waitEl = $("host-wait-sec");
-        if (silentSec >= 35 && silentSec < 120) {
-          if (warnBanner) warnBanner.classList.remove("hidden");
-          if (waitEl) waitEl.textContent = `(Kapanmasına ${Math.max(1, 120 - silentSec)} sn)`;
-        } else if (silentSec >= 120) {
-          handleLiveRoomTerminated("host_timeout");
-        } else {
-          if (warnBanner) warnBanner.classList.add("hidden");
-        }
-      }, 3000);
+      $("host-disconnect-banner")?.classList.add("hidden");
     }
 
     function handleLiveRoomTerminated(reason) {
