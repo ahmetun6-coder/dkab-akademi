@@ -4,15 +4,15 @@ import {
   getFirestore, doc, getDoc, setDoc, updateDoc, deleteDoc, collection, getDocs, query, where, serverTimestamp
 } from "https://www.gstatic.com/firebasejs/10.14.1/firebase-firestore.js";
 
-import { renderStudentsModule } from "./mod-students.js?v=20261226";
+import { renderStudentsModule } from "./mod-students.js?v=20261226c";
 import { renderTestsModule } from "./mod-tests.js";
 import { renderAnalyticsSection } from "./mod-analytics.js";
 import { renderClassroomModule } from "./mod-classroom.js";
 import { renderReportsModule } from "./mod-reports.js";
 import { renderWeeklyBriefModule } from "./mod-weekly-brief.js";
-import { renderLiveQuizModule } from "./mod-live-quiz.js?v=20261226";
+import { renderLiveQuizModule } from "./mod-live-quiz.js?v=20261226b";
 import { renderStudyPacksModule } from "./mod-study-packs.js";
-import { renderDuelsModule } from "./mod-duels.js?v=20261226";
+import { renderDuelsModule } from "./mod-duels.js?v=20261226b";
 
 export const FIREBASE_CONFIG = window.DKAB_FIREBASE_CONFIG || { apiKey: "BURAYA_API_KEY", projectId: "BURAYA_PROJECT_ID" };
 export const CLASSES = Array.isArray(window.DKAB_CLASSES) && window.DKAB_CLASSES.length ? window.DKAB_CLASSES : ["5/A", "5/B", "5/C", "5/D"];
@@ -639,7 +639,12 @@ export async function regenerateSingleStudentCode(studentUid, reopenModal = fals
     return { newUid, newCode };
   } catch (err) {
     console.error("Tekil kod yenileme hatası:", err);
-    showToast("Kod yenilenemedi: " + err.message, "err");
+    const isRateLimited = err?.code === "auth/too-many-requests" || String(err?.message || "").includes("too-many-requests");
+    if (isRateLimited) {
+      showToast("Firebase geçici hız limiti doldu (too-many-requests). 15–20 dk bekleyin veya farklı internet (mobil veri) ile tekrar deneyin.", "err");
+    } else {
+      showToast("Şifre yenilenemedi: " + err.message, "err");
+    }
     return null;
   } finally {
     setLoading(false);

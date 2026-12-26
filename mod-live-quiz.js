@@ -1641,7 +1641,24 @@ async function startLiveRoom(quizId, root) {
   hostLastAudioQIdx = -1;
   playHostBgMusic("lobi", 1);
 
-  const roomCode = String(Math.floor(10000 + Math.random() * 90000));
+  const ROOM_LETTERS = "ABCDEFGHJKLMNPRSTUVYZ";
+  let roomCode = "";
+  for (let attempt = 0; attempt < 15; attempt++) {
+    let candidate = "";
+    for (let i = 0; i < 5; i++) {
+      candidate += ROOM_LETTERS[Math.floor(Math.random() * ROOM_LETTERS.length)];
+    }
+    try {
+      const existsSnap = await getDoc(doc(db, "liveRooms", candidate));
+      if (!existsSnap.exists()) { roomCode = candidate; break; }
+    } catch {
+      roomCode = candidate;
+      break;
+    }
+  }
+  if (!roomCode) {
+    roomCode = Array.from({ length: 5 }, () => ROOM_LETTERS[Math.floor(Math.random() * ROOM_LETTERS.length)]).join("");
+  }
   setLoading(true, "Canlı yarışma odası açılıyor...");
   try {
     await setDoc(doc(db, "liveRooms", roomCode), {
@@ -1836,7 +1853,7 @@ function renderHostControlView(root) {
           <div class="flex flex-wrap items-center justify-between gap-3">
             <div>
               <h3 class="text-xl font-black text-slate-900">⏳ Lobi — Öğrenciler Katılıyor...</h3>
-              <p class="text-xs text-slate-500 font-semibold">Öğrenciler kendi ekranlarından <strong>🏆 Canlı Yarışma</strong> butonuna basıp 5 haneli <strong>${escapeHtml(d.roomCode)}</strong> kodunu girerek katılabilir.</p>
+              <p class="text-xs text-slate-500 font-semibold">Öğrenciler kendi ekranlarından <strong>🏆 Canlı Yarışma</strong> butonuna basıp 5 harfli <strong>${escapeHtml(d.roomCode)}</strong> kodunu girerek katılabilir.</p>
             </div>
             <button id="btn-host-start" type="button" class="px-6 py-3.5 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-black text-sm shadow-lg">🚀 Yarışmayı Başlat (${d.totalQuestions} Soru)</button>
           </div>

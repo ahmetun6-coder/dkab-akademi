@@ -466,8 +466,13 @@
         errEl.classList.remove("hidden");
         return;
       }
+      if (/^[A-Za-z\s-]+$/.test($("duel-inp-code").value.trim()) && $("duel-inp-code").value.trim().replace(/[^A-Za-z]/g, "").length === 5) {
+        errEl.textContent = "5 harfli bir kod yazdın! Bu canlı yarışma oda kodu olabilir. Giriş şifren 6 haneli RAKAMDIR.";
+        errEl.classList.remove("hidden");
+        return;
+      }
       if (/^\d{5}$/.test(normCode)) {
-        errEl.textContent = "5 haneli bir sayı yazdın! Canlı yarışma oda kodunu değil, 6 haneli şifreni gir.";
+        errEl.textContent = "5 rakam girdin! Şifren 6 haneli rakamdır, eksik rakam olup olmadığını kontrol et.";
         errEl.classList.remove("hidden");
         return;
       }

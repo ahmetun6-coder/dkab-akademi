@@ -36,14 +36,30 @@
     }
     /* DKAB Temalı Öğrenci Giriş Ekranı */
     .dkab-login-bg {
-      background-color: #f0fdf8;
+      position: relative;
+      background-color: #07282f;
       background-image:
-        radial-gradient(circle at 12% 18%, rgba(16, 185, 129, 0.14) 0%, transparent 42%),
-        radial-gradient(circle at 88% 82%, rgba(245, 158, 11, 0.16) 0%, transparent 45%),
-        radial-gradient(circle at 82% 15%, rgba(13, 148, 136, 0.12) 0%, transparent 38%),
-        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='80' height='80' viewBox='0 0 80 80'%3E%3Cg fill='none' stroke='%230f766e' stroke-opacity='0.065' stroke-width='1.2'%3E%3Crect x='22' y='22' width='36' height='36'/%3E%3Crect x='22' y='22' width='36' height='36' transform='rotate(45 40 40)'/%3E%3Ccircle cx='40' cy='40' r='8'/%3E%3C/g%3E%3C/svg%3E");
-      background-size: auto, auto, auto, 80px 80px;
+        radial-gradient(circle at 50% 24%, rgba(34, 130, 133, 0.55) 0%, rgba(13, 68, 74, 0.82) 48%, rgba(6, 30, 36, 0.98) 100%),
+        url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Cg fill='none' stroke='%23e8d29c' stroke-opacity='0.11' stroke-width='1'%3E%3Cpath d='M48 4 L59 37 L92 48 L59 59 L48 92 L37 59 L4 48 L37 37 Z'/%3E%3Crect x='24' y='24' width='48' height='48'/%3E%3Crect x='24' y='24' width='48' height='48' transform='rotate(45 48 48)'/%3E%3Ccircle cx='48' cy='48' r='11'/%3E%3Ccircle cx='48' cy='48' r='22' stroke-opacity='0.06'/%3E%3C/g%3E%3C/svg%3E");
+      background-size: cover, 96px 96px;
+      background-position: center, center;
+      overflow: hidden;
     }
+    .dkab-login-card-shadow {
+      box-shadow: 0 30px 75px -16px rgba(2, 18, 22, 0.72), 0 0 0 1px rgba(246, 211, 101, 0.28);
+    }
+    .dkab-mosque-skyline {
+      position: absolute;
+      inset: auto 0 0 0;
+      pointer-events: none;
+      z-index: 1;
+      overflow: hidden;
+    }
+    @keyframes subtleStarPulse {
+      0%, 100% { opacity: 0.4; }
+      50% { opacity: 0.95; }
+    }
+    .mosque-star { animation: subtleStarPulse 3.8s ease-in-out infinite; }
     .dkab-hero-panel {
       background: linear-gradient(155deg, #064e3b 0%, #0f766e 52%, #115e59 100%);
       position: relative;
@@ -117,7 +133,93 @@
 
   <!-- VIEW 1: LOGIN -->
   <main id="view-login" class="dkab-login-bg flex-1 flex items-center justify-center p-4 sm:p-6 md:p-8">
-    <div class="w-full max-w-4xl grid grid-cols-1 md:grid-cols-12 rounded-[2rem] overflow-hidden shadow-2xl border border-emerald-900/10 bg-white animate-fade-in">
+    <!-- İznik / Selçuklu Yıldız Dokusu ve Hafif Parlaklık Katmanı -->
+    <div class="absolute inset-0 pointer-events-none" style="background-image:url(&quot;data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='96' height='96' viewBox='0 0 96 96'%3E%3Cg fill='none' stroke='%23f1dca2' stroke-opacity='0.095' stroke-width='1'%3E%3Cpath d='M48 6 L58 38 L90 48 L58 58 L48 90 L38 58 L6 48 L38 38 Z'/%3E%3Crect x='25' y='25' width='46' height='46'/%3E%3Crect x='25' y='25' width='46' height='46' transform='rotate(45 48 48)'/%3E%3Ccircle cx='48' cy='48' r='10'/%3E%3C/g%3E%3C/svg%3E&quot;); background-size:96px 96px;"></div>
+    <div class="hidden sm:block absolute top-0 left-1/2 -translate-x-1/2 w-[680px] h-[280px] rounded-full bg-teal-300/10 blur-3xl pointer-events-none"></div>
+
+    <!-- Alt Ufuk Çizgisi: Sol ve Sağ Cami, Kubbe ve Minare Siluetleri -->
+    <div class="dkab-mosque-skyline">
+      <svg viewBox="0 0 1440 280" preserveAspectRatio="xMidYMax slice" class="w-full h-36 sm:h-52 md:h-64 block" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <!-- Zarif Yıldızlar -->
+        <circle cx="290" cy="48" r="2" fill="#FDE68A" class="mosque-star"/>
+        <circle cx="1150" cy="42" r="2.2" fill="#FDE68A" class="mosque-star"/>
+        <circle cx="180" cy="82" r="1.4" fill="#FEF3C7" fill-opacity="0.7"/>
+        <circle cx="1270" cy="76" r="1.5" fill="#FEF3C7" fill-opacity="0.7"/>
+
+        <!-- Arka Plan Sol Uzak Siluet -->
+        <g fill="#0E3439" opacity="0.72">
+          <path d="M0 280 V222 Q45 204 92 222 Q132 182 185 182 Q238 182 278 222 Q326 206 380 226 V280 Z"/>
+          <path d="M62 218 V124 L67 98 L72 124 V218 Z"/>
+          <rect x="59" y="146" width="16" height="4" rx="1"/>
+          <path d="M308 220 V132 L313 108 L318 132 V220 Z"/>
+          <rect x="305" y="152" width="16" height="4" rx="1"/>
+        </g>
+
+        <!-- Arka Plan Sağ Uzak Siluet -->
+        <g fill="#0E3439" opacity="0.72">
+          <path d="M1060 280 V226 Q1114 206 1162 222 Q1202 182 1255 182 Q1308 182 1348 222 Q1395 204 1440 222 V280 Z"/>
+          <path d="M1122 220 V132 L1127 108 L1132 132 V220 Z"/>
+          <rect x="1119" y="152" width="16" height="4" rx="1"/>
+          <path d="M1368 218 V124 L1373 98 L1378 124 V218 Z"/>
+          <rect x="1365" y="146" width="16" height="4" rx="1"/>
+        </g>
+
+        <!-- Ön Plan Sol Ana Cami Külliyesi -->
+        <g fill="#051B20">
+          <!-- Büyük Minare 1 -->
+          <path d="M98 280 V88 L104 48 L110 88 V280 Z"/>
+          <rect x="93" y="114" width="22" height="5" rx="2"/>
+          <rect x="94" y="152" width="20" height="5" rx="2"/>
+          <path d="M104 48 V36" stroke="#FCD34D" stroke-opacity="0.45" stroke-width="1.5" stroke-linecap="round"/>
+          <!-- Büyük Minare 2 -->
+          <path d="M262 280 V116 L267 84 L272 116 V280 Z"/>
+          <rect x="258" y="138" width="18" height="4.5" rx="1.5"/>
+          <rect x="259" y="170" width="16" height="4.5" rx="1.5"/>
+          <path d="M267 84 V74" stroke="#FCD34D" stroke-opacity="0.45" stroke-width="1.5" stroke-linecap="round"/>
+          <!-- İnce Arka Minare -->
+          <path d="M352 280 V158 L356 136 L360 158 V280 Z"/>
+          <rect x="349" y="174" width="14" height="4" rx="1.5"/>
+          <!-- Ana Kubbe ve Yarım Kubbeler -->
+          <path d="M126 280 V222 C126 178 158 154 192 154 C226 154 258 178 258 222 V280 Z"/>
+          <path d="M192 154 V138" stroke="#FCD34D" stroke-opacity="0.45" stroke-width="1.8" stroke-linecap="round"/>
+          <circle cx="192" cy="136" r="2.2" fill="#FCD34D" fill-opacity="0.45"/>
+          <path d="M32 280 V236 C32 208 58 192 86 192 C114 192 140 208 140 236 V280 Z"/>
+          <path d="M242 280 V238 C242 212 266 196 292 196 C318 196 342 212 342 238 V280 Z"/>
+          <path d="M0 280 V250 C14 232 34 226 54 236 V280 Z"/>
+          <path d="M332 280 V248 C346 232 368 228 386 242 V280 Z"/>
+        </g>
+
+        <!-- Ön Plan Sağ Ana Cami Külliyesi -->
+        <g fill="#051B20">
+          <!-- Büyük Minare 1 -->
+          <path d="M1330 280 V88 L1336 48 L1342 88 V280 Z"/>
+          <rect x="1325" y="114" width="22" height="5" rx="2"/>
+          <rect x="1326" y="152" width="20" height="5" rx="2"/>
+          <path d="M1336 48 V36" stroke="#FCD34D" stroke-opacity="0.45" stroke-width="1.5" stroke-linecap="round"/>
+          <!-- Büyük Minare 2 -->
+          <path d="M1168 280 V116 L1173 84 L1178 116 V280 Z"/>
+          <rect x="1164" y="138" width="18" height="4.5" rx="1.5"/>
+          <rect x="1165" y="170" width="16" height="4.5" rx="1.5"/>
+          <path d="M1173 84 V74" stroke="#FCD34D" stroke-opacity="0.45" stroke-width="1.5" stroke-linecap="round"/>
+          <!-- İnce Arka Minare -->
+          <path d="M1080 280 V158 L1084 136 L1088 158 V280 Z"/>
+          <rect x="1077" y="174" width="14" height="4" rx="1.5"/>
+          <!-- Ana Kubbe ve Yarım Kubbeler -->
+          <path d="M1182 280 V222 C1182 178 1214 154 1248 154 C1282 154 1314 178 1314 222 V280 Z"/>
+          <path d="M1248 154 V138" stroke="#FCD34D" stroke-opacity="0.45" stroke-width="1.8" stroke-linecap="round"/>
+          <circle cx="1248" cy="136" r="2.2" fill="#FCD34D" fill-opacity="0.45"/>
+          <path d="M1300 280 V236 C1300 208 1326 192 1354 192 C1382 192 1408 208 1408 236 V280 Z"/>
+          <path d="M1098 280 V238 C1098 212 1122 196 1148 196 C1174 196 1198 212 1198 238 V280 Z"/>
+          <path d="M1386 280 V236 C1406 226 1426 232 1440 250 V280 Z"/>
+          <path d="M1054 280 V242 C1072 228 1094 232 1108 248 V280 Z"/>
+        </g>
+
+        <!-- Alt Zemin Şeridi -->
+        <rect x="0" y="266" width="1440" height="14" fill="#04151A"/>
+      </svg>
+    </div>
+
+    <div class="relative z-10 w-full max-w-4xl grid grid-cols-1 md:grid-cols-12 rounded-[2rem] overflow-hidden dkab-login-card-shadow bg-white animate-fade-in">
 
       <!-- SOL / ÜST: DİN KÜLTÜRÜ VE AHLAK BİLGİSİ TEMALI EĞİTİM PANELİ -->
       <section class="md:col-span-5 dkab-hero-panel text-white p-6 sm:p-8 flex flex-col justify-between relative">
@@ -245,7 +347,7 @@
                 </div>
                 <div class="flex items-start gap-1.5">
                   <span class="shrink-0">⚠️</span>
-                  <span>Canlı yarışmadaki <strong>5 haneli oda kodu</strong> ile karıştırma.</span>
+                  <span>Canlı yarışma oda kodu ise sadece <strong>5 harflidir</strong> (örn: KMRTN) ve içeride girilir.</span>
                 </div>
               </div>
             </div>
@@ -294,7 +396,7 @@
         <div class="flex items-start justify-between gap-2">
           <div>
             <h3 class="text-xl sm:text-2xl font-black tracking-tight flex items-center gap-2">🚀 CANLI YARIŞMA</h3>
-            <p class="text-xs sm:text-sm text-rose-50 font-bold mt-1 leading-snug">Öğretmeninin verdiği 5 haneli kodu gir, yarışmaya katıl!</p>
+            <p class="text-xs sm:text-sm text-rose-50 font-bold mt-1 leading-snug">Öğretmeninin verdiği 5 harfli kodu gir, yarışmaya katıl!</p>
           </div>
           <span id="live-active-pill" class="hidden px-3 py-1 rounded-full bg-white/25 backdrop-blur border border-white/40 text-white font-black text-[11px] shrink-0 animate-pulse">● CANLI</span>
         </div>
@@ -837,8 +939,13 @@
       e.preventDefault(); $("login-error").classList.add("hidden");
       const fullName = $("inp-fullname").value.trim(), normCode = normalizeCode($("inp-code").value.trim());
       if (!fullName) { showLoginError("Lütfen ad soyadını eksiksiz yaz."); return; }
+      const rawTrim = $("inp-code").value.trim().toLocaleUpperCase("en-US").replace(/[^A-Z]/g, "");
+      if (rawTrim.length === 5 && /^[A-Za-z\s-]+$/.test($("inp-code").value.trim())) {
+        showLoginError("5 harfli bir kod girdin! Bu canlı yarışma oda kodu olabilir. Giriş şifren 6 haneli RAKAMDIR; oda kodu içeride girilir.");
+        return;
+      }
       if (/^\d{5}$/.test(normCode)) {
-        showLoginError("5 haneli bir sayı girdin! Bu canlı yarışma oda kodu olabilir. Öğrenci giriş şifren 6 hanelidir.");
+        showLoginError("5 rakam girdin! Öğrenci giriş şifren 6 haneli rakamdır, eksik rakam olup olmadığını kontrol et.");
         return;
       }
       if (normCode.length < 5) { showLoginError("Lütfen öğretmeninin verdiği 6 haneli şifreni eksiksiz yaz."); return; }
