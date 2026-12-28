@@ -391,7 +391,7 @@ async function ensureSoloBucketForQuiz(quiz, existingRoomsMap = null) {
       roomCode: bucketId,
       quizId: quiz.id,
       title: quiz.title || "Bireysel Yarışma",
-      timePerQuestion: quiz.timePerQuestion || 20,
+      timePerQuestion: Math.max(45, Number(quiz.timePerQuestion || 45)),
       totalQuestions: qLen,
       questions: quiz.questions || [],
       phase: "solo",
@@ -674,7 +674,7 @@ function renderListTab(container, root) {
               <span class="px-2.5 py-1 rounded-full text-xs font-black ${q.liveOnly ? "bg-amber-100 text-amber-900" : "bg-emerald-100 text-emerald-800"}">
                 ${q.liveOnly ? "🔒 Sadece Canlı Yarışma (Gizli)" : "🌐 Canlı + Bireysel Açık"}
               </span>
-              <span class="text-xs font-bold text-slate-500">⏱ ${q.timePerQuestion || 20} sn/soru</span>
+              <span class="text-xs font-bold text-slate-500">⏱ ${Math.max(45, Number(q.timePerQuestion || 45))} sn/soru</span>
             </div>
             <h3 class="text-lg font-black text-slate-900">${escapeHtml(q.title)}</h3>
             <div class="flex flex-wrap gap-1.5 text-xs font-bold">
@@ -1447,7 +1447,7 @@ function renderCreateTab(container, root) {
           </div>
           <div>
             <label class="block text-xs font-black text-slate-600 mb-1">Soru Başına Süre (sn)</label>
-            <input id="lq-time" type="number" min="5" max="120" value="${editing?.timePerQuestion || 20}"
+            <input id="lq-time" type="number" min="45" max="180" value="${Math.max(45, Number(editing?.timePerQuestion || 45))}"
               class="w-full px-3.5 py-2.5 rounded-xl border-2 border-slate-200 font-black text-sm" />
           </div>
         </div>
@@ -1591,7 +1591,7 @@ function renderCreateTab(container, root) {
 
   container.querySelector("#btn-lq-save").addEventListener("click", async () => {
     const title = container.querySelector("#lq-title").value.trim();
-    const timePerQuestion = Math.max(5, Math.min(120, Number(container.querySelector("#lq-time").value || 20)));
+    const timePerQuestion = Math.max(45, Math.min(180, Number(container.querySelector("#lq-time").value || 45)));
     const liveOnly = container.querySelector("#lq-live-only").checked;
     const assignedClasses = [...container.querySelectorAll(".lq-cls-chk:checked")].map((c) => c.value);
 
@@ -1665,7 +1665,7 @@ async function startLiveRoom(quizId, root) {
       roomCode,
       quizId: quiz.id,
       title: quiz.title,
-      timePerQuestion: quiz.timePerQuestion || 20,
+      timePerQuestion: Math.max(45, Number(quiz.timePerQuestion || 45)),
       totalQuestions: quiz.questions.length,
       questions: quiz.questions,
       phase: "lobby", // lobby | question | reveal | leaderboard | podium
@@ -1735,7 +1735,7 @@ function manageHostQuestionTimer() {
   if (hostTimerInterval) { clearInterval(hostTimerInterval); hostTimerInterval = null; }
   if (!hostRoomData || hostRoomData.phase !== "question") return;
 
-  const limit = Number(hostRoomData.timePerQuestion || 20);
+  const limit = Math.max(45, Number(hostRoomData.timePerQuestion || 45));
   const rawStarted = Number(hostRoomData.questionStartedAt || 0);
   const now = trNowMs();
   const started = rawStarted > 0 && rawStarted <= now + 5000 ? rawStarted : now;
@@ -1811,7 +1811,7 @@ function renderHostControlView(root) {
   const curQ = qIdx >= 0 ? d.questions[qIdx] : null;
   const isFinalRound = qIdx >= Math.max(0, d.totalQuestions - 3);
   const answeredCount = qIdx >= 0 ? hostPlayers.filter((p) => p.answers && Object.prototype.hasOwnProperty.call(p.answers, String(qIdx))).length : 0;
-  const qLimit = Number(d.timePerQuestion || 20);
+  const qLimit = Math.max(45, Number(d.timePerQuestion || 45));
   const qNow = trNowMs();
   const qRawStart = Number(d.questionStartedAt || 0);
   const qSafeStart = qRawStart > 0 && qRawStart <= qNow + 5000 ? qRawStart : qNow;

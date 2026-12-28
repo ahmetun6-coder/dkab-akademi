@@ -10,7 +10,7 @@ import { renderAnalyticsSection } from "./mod-analytics.js";
 import { renderClassroomModule } from "./mod-classroom.js";
 import { renderReportsModule } from "./mod-reports.js";
 import { renderWeeklyBriefModule } from "./mod-weekly-brief.js";
-import { renderLiveQuizModule } from "./mod-live-quiz.js?v=20261226b";
+import { renderLiveQuizModule } from "./mod-live-quiz.js?v=20261228";
 import { renderStudyPacksModule } from "./mod-study-packs.js";
 import { renderDuelsModule } from "./mod-duels.js?v=20261226b";
 
